@@ -1,0 +1,19 @@
+# Changelog
+
+## v0.5.0 (2026-12-05)
+
+### Novidades
+- **Guia interativo de primeiro uso (`valete first-use`)**: `FIRST_USE.md` embutido no binário, renderizado em Lipgloss com tema escuro (`#1A1A1A`, `#F5F0E6`, `#C8102E`), cartões delimitados por cor e pager rolável responsivo (`--no-pager`, `--raw`).
+- **Autocompletar dinâmico (`Tab`) e `make install`**: completa subcomandos, flags, agentes, esforços, modelos (`agy models`), presets (`.valete/config.json`), IDs de tarefas (`resume`) e arquivos de log (`logs`); `make install` instala em `~/.local/bin` e `~/.local/share/bash-completion/completions`.
+- **Painel `--tui` responsivo e legível**: tema escuro sem clarão, 2 colunas amplas ou empilhamento automático (`< 82` cols), títulos `♥ DEV` / `♠ QA`, cotas agrupadas em linha única, notas por linha completa (sem fragmentos de streaming), caixa `✕ ERRO` integral e tecla `a`/`e` para expandir/recolher tudo.
+- **Ajuda traduzida e completa**: `--help` com resumo do ciclo Dev↔QA, exemplos e códigos de saída; aliases `h`/`ajuda` em `help`.
+- **Permissões acionáveis (T16 e validação)**:
+  - Coleta `CommandLine` de eventos `step_update` (`ERROR` e `DONE` sem output) e sugere `--allow` apenas para segmentos encadeados não cobertos, além de `valete resume <task-id> --allow "<cmd>"`.
+  - Novos defaults locais seguros em `agy.DefaultAllowRules()` (mantendo `go get`, `go mod tidy` e `go install` bloqueados por padrão).
+  - Snapshot `git status`/`git diff` no `brief.md` com exclusão de arquivos sensíveis (`.env*`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `id_ed25519*`, `credentials*`, `secrets*` na raiz e subdiretórios), teto de 20 KB e flag `--no-diff`.
+- **Robustez e testes E2E**:
+  - Lock entre processos (`flock`) em `.valete/state.json.lock`, `Setpgid` + `WaitDelay` no `ExecRunner`, redação `--flag=valor` e retenção de 100 logs / 5 MiB por turno, limite OSC 52 (74 KB) com fallback nativo, `DisallowUnknownFields()` em `.valete/config.json`, checagem segura de `copilot` no `doctor` e suíte E2E compilando o binário real.
+
+## v0.1.0 (2026-12-05)
+
+- Fase 1 (`FakeAgent`, `orchestrator`, `handoff`, `state`, `tui`), Fase 2 (`agy` adapter, T13–T15) e revisão inicial (`config.json`, `doctor`, `models`, `logs`, `resume`, `clipboard`, `version`, códigos de saída).
