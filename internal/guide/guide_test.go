@@ -74,3 +74,17 @@ func TestPagerNavigationAndQuit(t *testing.T) {
 		t.Fatal("cmd de q não devolveu tea.QuitMsg")
 	}
 }
+
+func TestPagerResponsiveWidths(t *testing.T) {
+	m := newPagerModel(Raw())
+	for _, w := range []int{60, 120, 220} {
+		next, _ := m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		pm := next.(pagerModel)
+		if w == 220 && pm.contentWidth() <= 100 {
+			t.Fatalf("largura 220 deveria expandir conteúdo além de 100 cols, obteve %d", pm.contentWidth())
+		}
+		if view := pm.View(); !strings.Contains(view, "♦ VALETE — GUIA DE PRIMEIRO USO ♣") {
+			t.Fatalf("View(width=%d) sem cabeçalho", w)
+		}
+	}
+}

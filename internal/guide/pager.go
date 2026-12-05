@@ -20,20 +20,20 @@ type pagerModel struct {
 func newPagerModel(md string) pagerModel {
 	m := pagerModel{
 		raw:    md,
-		width:  92,
-		height: 26,
+		width:  100,
+		height: 28,
 	}
 	m.rerender()
 	return m
 }
 
 func (m *pagerModel) contentWidth() int {
-	w := m.width - 4
-	if w < 40 {
-		w = 40
+	w := m.width - 6
+	if w < 44 {
+		w = 44
 	}
-	if w > 96 {
-		w = 96
+	if w > 144 {
+		w = 144
 	}
 	return w
 }
@@ -72,7 +72,6 @@ func stripANSI(s string) string {
 }
 
 func (m *pagerModel) pageSize() int {
-	// Reserva linhas para padding (2), cabeçalho (2) e rodapé (2).
 	h := m.height - 6
 	if h < 5 {
 		return 5
@@ -128,7 +127,12 @@ func (m pagerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m pagerModel) View() string {
-	w := m.contentWidth()
+	outerW := m.width
+	if outerW < 48 {
+		outerW = 48
+	}
+	contentW := m.contentWidth()
+
 	pct := 100
 	if maxOff := m.maxOffset(); maxOff > 0 {
 		pct = (m.offset * 100) / maxOff
@@ -136,8 +140,8 @@ func (m pagerModel) View() string {
 
 	left := "♦ VALETE — GUIA DE PRIMEIRO USO ♣"
 	right := fmt.Sprintf("%d%%", pct)
-	gap := max(2, w-2-lipgloss.Width(left)-lipgloss.Width(right))
-	header := h1Style.Width(w).Render(left + strings.Repeat(" ", gap) + right)
+	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
+	header := h1Style.Width(outerW).Render(left + strings.Repeat(" ", gap) + right)
 
 	page := m.pageSize()
 	end := m.offset + page
@@ -149,29 +153,38 @@ func (m pagerModel) View() string {
 		visible = append(visible, "")
 	}
 
-	footer := lipgloss.NewStyle().
-		Background(colorInk).
-		Foreground(colorMuted).
-		Width(w).
-		Render("↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair")
+	centeredBody := lipgloss.PlaceHorizontal(
+		outerW,
+		lipgloss.Center,
+		strings.Join(visible, "\n"),
+		lipgloss.WithWhitespaceBackground(colorInk),
+	)
 
-	body := lipgloss.NewStyle().
+	footerLeft := "  ↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair"
+	footerRight := fmt.Sprintf("largura %d cols  ", contentW)
+	fGap := max(2, outerW-lipgloss.Width(footerLeft)-lipgloss.Width(footerRight))
+	footer := lipgloss.NewStyle().
+		Background(colorCard).
+		Foreground(colorMuted).
+		Width(outerW).
+		Render(footerLeft + strings.Repeat(" ", fGap) + footerRight)
+
+	full := lipgloss.NewStyle().
 		Background(colorInk).
 		Foreground(colorCream).
-		Padding(1, 2).
-		Render(header + "\n\n" + strings.Join(visible, "\n") + "\n\n" + footer)
+		Render(header + "\n\n" + centeredBody + "\n\n" + footer)
 
 	if m.width > 0 && m.height > 0 {
 		return lipgloss.Place(
 			m.width,
 			m.height,
-			lipgloss.Left,
+			lipgloss.Center,
 			lipgloss.Top,
-			body,
+			full,
 			lipgloss.WithWhitespaceBackground(colorInk),
 		)
 	}
-	return body
+	return full
 }
 
 // RunPager abre o guia em um visualizador interativo rolável no terminal.

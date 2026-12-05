@@ -433,3 +433,24 @@ func TestErrorBoxVisibleEvenCollapsedAndToggleAll(t *testing.T) {
 		t.Fatal("segunda tecla 'a' deveria recolher ambas as cartas")
 	}
 }
+
+func TestResponsiveLayoutNarrowAndWide(t *testing.T) {
+	m := newTestModel()
+
+	// Terminal estreito (< 82 cols) empilha as cartas verticalmente sem estourar.
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 60, Height: 24})
+	outerW, totalW, cardW, stacked := m.layoutWidths()
+	if !stacked || outerW != 60 || cardW != 56 || totalW != 56 {
+		t.Fatalf("estreito = (%d,%d,%d,%v)", outerW, totalW, cardW, stacked)
+	}
+	if view := m.View(); !strings.Contains(view, "DEV") || !strings.Contains(view, "QA") {
+		t.Fatalf("view estreita sem cartas:\n%s", view)
+	}
+
+	// Terminal largo (200 cols) expande para 2 colunas amplas.
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 40})
+	outerW, totalW, cardW, stacked = m.layoutWidths()
+	if stacked || outerW != 200 || totalW <= 120 || cardW < 80 {
+		t.Fatalf("largo = (%d,%d,%d,%v)", outerW, totalW, cardW, stacked)
+	}
+}
