@@ -4,14 +4,24 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+)
+
+const (
+	// maxLogBytes limita o tamanho por arquivo de log (5 MiB).
+	maxLogBytes = 5 << 20
+	// maxLogFiles mantém no máximo os 100 logs mais recentes por diretório.
+	maxLogFiles = 100
 )
 
 // turnLog grava um turno do agy em disco: args executados, linhas NDJSON
 // recebidas e stderr. Nunca registra ambiente nem credenciais.
 type turnLog struct {
-	file *os.File
+	file      *os.File
+	written   int
+	truncated bool
 }
 
 // redactedFlags são flags cujo valor nunca deve aparecer no log.
@@ -50,10 +60,53 @@ func (a *Agent) openTurnLog(turn int, workDir string, args []string) (*turnLog, 
 	if err != nil {
 		return nil, fmt.Errorf("agy: abrir log %s: %w", name, err)
 	}
+	pruneOldLogs(dir, maxLogFiles)
 
 	l := &turnLog{file: f}
 	l.writef("== args ==\n%s\n\n== eventos ==\n", formatArgs(args))
 	return l, nil
+}
+
+func pruneOldLogs(dir string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type item struct {
+		path string
+		mod  time.Time
+		name string
+	}
+	var logs []item
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".log") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		logs = append(logs, item{
+			path: filepath.Join(dir, entry.Name()),
+			mod:  info.ModTime(),
+			name: entry.Name(),
+		})
+	}
+	if len(logs) <= keep {
+		return
+	}
+	sort.Slice(logs, func(i, j int) bool {
+		if logs[i].mod.Equal(logs[j].mod) {
+			return logs[i].name > logs[j].name
+		}
+		return logs[i].mod.After(logs[j].mod)
+	})
+	for _, old := range logs[keep:] {
+		_ = os.Remove(old.path)
+	}
 }
 
 func logRole(role string) string {
@@ -72,7 +125,8 @@ func logRole(role string) string {
 	return role
 }
 
-// formatArgs junta os args, mascarando valores de flags sensíveis.
+// formatArgs junta os args, mascarando valores de flags sensíveis
+// tanto na forma "--flag valor" quanto "--flag=valor".
 func formatArgs(args []string) string {
 	out := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
@@ -82,16 +136,33 @@ func formatArgs(args []string) string {
 			i++
 			continue
 		}
+		if flag, _, ok := strings.Cut(arg, "="); ok && redactedFlags[flag] {
+			out = append(out, flag+"=<redacted>")
+			continue
+		}
 		out = append(out, arg)
 	}
 	return strings.Join(out, " ")
+}
+
+func (l *turnLog) writeRaw(p []byte) {
+	if l == nil || l.truncated {
+		return
+	}
+	if l.written+len(p) > maxLogBytes {
+		l.truncated = true
+		_, _ = fmt.Fprintf(l.file, "\n== log truncado em %d bytes ==\n", maxLogBytes)
+		return
+	}
+	n, _ := l.file.Write(p)
+	l.written += n
 }
 
 func (l *turnLog) writef(format string, values ...any) {
 	if l == nil {
 		return
 	}
-	_, _ = fmt.Fprintf(l.file, format, values...)
+	l.writeRaw([]byte(fmt.Sprintf(format, values...)))
 }
 
 // line registra uma linha NDJSON exatamente como chegou.
@@ -102,7 +173,7 @@ func (l *turnLog) line(raw []byte) {
 	buf := make([]byte, len(raw)+1)
 	copy(buf, raw)
 	buf[len(raw)] = '\n'
-	_, _ = l.file.Write(buf)
+	l.writeRaw(buf)
 }
 
 // finish registra stderr e o exit code ao fim do turno.

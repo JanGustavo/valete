@@ -19,7 +19,12 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "resume [task-id]",
 		Short: "Retoma uma tarefa interrompida ou que falhou",
-		Args:  cobra.MaximumNArgs(1),
+		Long:  "Retoma a tarefa informada (ou a mais recente não concluída) preservando sessões Dev/QA e problemas do último report.md.",
+		Example: `  valete resume
+  valete resume task-123 --allow "go mod tidy"
+  valete resume task-123 --tui --max-attempts 2`,
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeResumableTasks(dir),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store := state.NewFileStore(dir)
 			var task state.Task
@@ -63,18 +68,20 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.copyResult, "copy", false, "copia o resultado final para o clipboard")
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "caminho do config.json")
 	cmd.Flags().StringVar(&opts.preset, "preset", "", "preset definido em .valete/config.json")
-	cmd.Flags().StringVar(&opts.devName, "dev", "fake", "agente Dev: fake|agy")
-	cmd.Flags().StringVar(&opts.qaName, "qa", "fake", "agente QA: fake|agy")
+	cmd.Flags().StringVar(&opts.devName, "dev", "", "agente Dev: fake|agy (padrão: preserva tarefa/config)")
+	cmd.Flags().StringVar(&opts.qaName, "qa", "", "agente QA: fake|agy (padrão: preserva tarefa/config)")
 	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do agy para o Dev")
 	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do agy para o QA")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")
 	cmd.Flags().StringVar(&opts.qaEffort, "qa-effort", "", "esforço do QA (low|medium|high|xhigh|max)")
-	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo em `agy models`")
+	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo via agy models")
 	cmd.Flags().StringVar(&opts.workDir, "workdir", "", "diretório de trabalho dos agentes")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout da execução")
 	cmd.Flags().StringVar(&opts.logDir, "log-dir", "", "diretório dos logs por turno")
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, "libera um comando literal no modo headless")
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
+	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
+	registerExecCompletions(cmd, dir, deps)
 	return cmd
 }
 

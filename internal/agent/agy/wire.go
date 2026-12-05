@@ -47,13 +47,34 @@ type wireInit struct {
 }
 
 type wireStepUpdate struct {
-	ConversationID  string     `json:"conversation_id"`
-	StepIndex       int        `json:"step_index"`
-	State           string     `json:"state"`
-	StepType        string     `json:"step_type"`
-	TextDelta       string     `json:"text_delta"`
-	DurationSeconds float64    `json:"duration_seconds"`
-	Usage           *wireUsage `json:"usage"`
+	ConversationID  string        `json:"conversation_id"`
+	StepIndex       int           `json:"step_index"`
+	State           string        `json:"state"`
+	StepType        string        `json:"step_type"`
+	TextDelta       string        `json:"text_delta"`
+	DurationSeconds float64       `json:"duration_seconds"`
+	Usage           *wireUsage    `json:"usage"`
+	ToolName        string        `json:"tool_name"`
+	ToolInfo        *wireToolInfo `json:"tool_info"`
+}
+
+// wireToolInfo detalha a chamada de ferramenta de um step.
+type wireToolInfo struct {
+	Name       string             `json:"name"`
+	Parameters wireToolParameters `json:"parameters"`
+	Output     string             `json:"output"`
+	Error      *wireToolError     `json:"error"`
+}
+
+// wireToolParameters traz os argumentos da ferramenta; só o comando interessa.
+type wireToolParameters struct {
+	CommandLine string `json:"CommandLine"`
+}
+
+// wireToolError descreve a falha da ferramenta (ex.: permissão negada).
+type wireToolError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
 }
 
 type wireResult struct {

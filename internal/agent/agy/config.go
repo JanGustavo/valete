@@ -3,6 +3,8 @@ package agy
 import "time"
 
 // DefaultAllowRules são os comandos liberados no modo headless por padrão.
+// Comandos de rede (go get, go mod tidy, go install) ficam fora: para
+// liberá-los use --allow ou .valete/config.json.
 func DefaultAllowRules() []string {
 	return []string{
 		"go build",
@@ -11,8 +13,15 @@ func DefaultAllowRules() []string {
 		"go run",
 		"go fmt",
 		"gofmt",
+		"go version",
+		"go env",
+		"go list",
+		"go mod init",
+		"mkdir",
+		"pwd",
 		"ls",
 		"cat",
+		"find",
 		"git status",
 		"git diff",
 	}
@@ -48,6 +57,10 @@ type Config struct {
 
 	// Role identifica o agente nos nomes dos logs: "dev" ou "qa".
 	Role string
+
+	// Runner substitui a execução do processo (usado em testes). Nil usa
+	// ExecRunner{Bin: Bin}.
+	Runner Runner
 
 	// AllowRules são comandos literais liberados no modo headless, sem o
 	// embrulho "command(...)". Nil usa DefaultAllowRules; um slice vazio
@@ -88,6 +101,11 @@ func New(cfg Config) *Agent {
 		cfg.AllowRules = DefaultAllowRules()
 	}
 
+	runner := cfg.Runner
+	if runner == nil {
+		runner = ExecRunner{Bin: cfg.Bin}
+	}
+
 	return &Agent{
 		bin:             cfg.Bin,
 		model:           cfg.Model,
@@ -100,6 +118,6 @@ func New(cfg Config) *Agent {
 		role:            cfg.Role,
 		allowRules:      append([]string(nil), cfg.AllowRules...),
 		skipPermissions: cfg.SkipPermissions,
-		runner:          ExecRunner{Bin: cfg.Bin},
+		runner:          runner,
 	}
 }

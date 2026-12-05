@@ -18,7 +18,7 @@ Todo adapter novo deve passar em `agenttest.RunConformance` (ou `RunConformanceW
 
 ## 2. Convenções opcionais suportadas pelo `Orchestrator`
 
-Sem alterar a assinatura de `internal/agent`, o `Orchestrator` agora reconhece duas interfaces de erro opcionais (verificação via type assertion / `errors.As`) para evitar desperdiçar tentativas:
+Sem alterar a assinatura de `internal/agent`, o `Orchestrator` agora reconhece três interfaces de erro opcionais (verificação via type assertion / `errors.As`) para evitar desperdiçar tentativas:
 
 ```go
 // Erro que não deve ser tentado novamente (ex.: binário ausente,
@@ -33,6 +33,14 @@ type permanentError interface {
 type conversationNotFoundError interface {
     ConversationNotFound() bool
 }
+
+// Erro indicando permissão negada em modo não interativo; permite ao
+// Orchestrator sugerir `valete resume <task-id> --allow "<cmd>"` sem depender
+// do pacote concreto do adapter.
+type permissionDeniedError interface {
+    PermissionDenied() bool
+    AllowSuggestions() []string
+}
 ```
 
 **Recomendação para o adapter `claude`:**
@@ -45,3 +53,8 @@ type conversationNotFoundError interface {
 - **Configuração (`.valete/config.json`)**: os campos `dev.agent` / `qa.agent`, `model`, `effort`, `timeout`, `allow`, `mode` e `sandbox` são genéricos por papel e podem ser repassados ao registrar `"claude"` em `cmd/valete`.
 - **Handoff (`report.md`)**: o parser em `internal/handoff` continua esperando frontmatter `status: passed|failed`, agora tolerante a cercas de código, aspas no valor de `status`, bullets `-`/`*`/numerados e fallback para o corpo quando `failed` não tiver lista.
 - **Logs de turno**: recomenda-se usar um `turnLog` equivalente ao de `internal/agent/agy/log.go` respeitando `LogDir` e mascarando flags sensíveis, permitindo inspeção via `valete logs`.
+
+## 4. Observações para adapters JSONL (ex.: Copilot CLI)
+
+- **Ordem obrigatória `EventInit` → `EventText` → terminal**: o contrato de `internal/agent` exige que `EventInit` carregando `SessionID` não vazio seja o **primeiro** evento do canal. Se um CLI externo (como o GitHub Copilot CLI via `--output-format json`) emitir o `session_id` apenas no evento final ou em arquivo lateral (`~/.copilot/session-state/{id}/events.jsonl`), o adapter não poderá emitir `EventText` durante o streaming sem antes conhecer o `SessionID`: precisará fazer buffer do texto até receber o `session_id` (perdendo streaming ao vivo no turno 1) ou pré-alocar o ID se o CLI aceitar `--resume <uuid>` na criação.
+- **`Agent.Info` sem cota local**: adapters de CLIs que não possuem subcomando local equivalente a `agy usage` devem devolver `Info{Model: ..., Effort: ...}` com `Quota: nil` e `err == nil`; o painel TUI e o `valete doctor` tratam `Quota` vazia graciosamente.

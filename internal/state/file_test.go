@@ -151,8 +151,16 @@ func TestFileStoreAtomicWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadDir: %v", err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "state.json" {
-		t.Fatalf("entradas = %v, quer só state.json (sem temporários)", entries)
+	var hasState bool
+	for _, e := range entries {
+		if e.Name() == "state.json" {
+			hasState = true
+		} else if e.Name() != "state.json.lock" {
+			t.Fatalf("entrada inesperada (possível temporário): %s", e.Name())
+		}
+	}
+	if !hasState {
+		t.Fatalf("state.json ausente em %v", entries)
 	}
 }
 
@@ -205,5 +213,34 @@ func TestFileStoreConcurrentSaves(t *testing.T) {
 	}
 	if len(tasks) != n {
 		t.Fatalf("tarefas = %d, quer %d", len(tasks), n)
+	}
+}
+
+func TestFileStoreConcurrentSeparateInstances(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+
+	const n = 12
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			// Instâncias distintas simulam múltiplos processos/locks no mesmo dir.
+			store := NewFileStore(root)
+			id := string(rune('a' + i))
+			if err := store.Save(ctx, Task{ID: id, Goal: "concorrente"}); err != nil {
+				t.Errorf("Save(%s): %v", id, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	tasks, err := NewFileStore(root).List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(tasks) != n {
+		t.Fatalf("tarefas = %d, quer %d (perda por concorrência)", len(tasks), n)
 	}
 }

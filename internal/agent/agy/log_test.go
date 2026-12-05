@@ -145,15 +145,47 @@ func TestSendWithoutLogDirWritesNothing(t *testing.T) {
 }
 
 func TestFormatArgsRedactsSensitiveFlags(t *testing.T) {
-	got := formatArgs([]string{"-p", "tarefa", "--token", "segredo", "--model", "m"})
-	if strings.Contains(got, "segredo") {
-		t.Fatalf("args vazaram o segredo: %q", got)
+	got := formatArgs([]string{"-p", "tarefa", "--token", "segredo1", "--api-key=segredo2", "--model", "m"})
+	for _, secret := range []string{"segredo1", "segredo2"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("args vazaram o segredo %q: %q", secret, got)
+		}
 	}
-	if !strings.Contains(got, "--token <redacted>") {
-		t.Fatalf("args sem a máscara: %q", got)
+	if !strings.Contains(got, "--token <redacted>") || !strings.Contains(got, "--api-key=<redacted>") {
+		t.Fatalf("args sem máscara: %q", got)
 	}
 	if !strings.Contains(got, "-p tarefa") {
 		t.Fatalf("args perderam o prompt: %q", got)
+	}
+}
+
+func TestLogPermissions0600AndPrune(t *testing.T) {
+	dir := t.TempDir()
+	a := &Agent{runner: streamRunner(t, "stream_ok.ndjson"), role: "dev", logDir: dir}
+	ch, err := a.Send(context.Background(), agent.Request{Prompt: "oi"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	collect(t, ch)
+
+	names := logFiles(t, dir)
+	info, err := os.Stat(filepath.Join(dir, names[0]))
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("permissão do log = %o, quer 0600", perm)
+	}
+
+	// Cria 3 logs extras e valida poda mantendo os 2 mais recentes.
+	for _, extra := range []string{"a.log", "b.log", "c.log"} {
+		if err := os.WriteFile(filepath.Join(dir, extra), []byte("x\n"), 0o600); err != nil {
+			t.Fatalf("WriteFile: %v", err)
+		}
+	}
+	pruneOldLogs(dir, 2)
+	if got := len(logFiles(t, dir)); got != 2 {
+		t.Fatalf("após pruneOldLogs(2) restaram %d arquivos, quer 2", got)
 	}
 }
 

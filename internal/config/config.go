@@ -2,9 +2,11 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -103,8 +105,13 @@ func readFile(path string) (Config, error) {
 		return Config{}, fmt.Errorf("config: ler %s: %w", path, err)
 	}
 	var cfg Config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("config: decodificar %s: %w", path, err)
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return Config{}, fmt.Errorf("config: decodificar %s: conteúdo extra após JSON", path)
 	}
 	if cfg.QuotaWarnPct == 0 {
 		cfg.QuotaWarnPct = DefaultQuotaWarnPct

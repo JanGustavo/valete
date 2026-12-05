@@ -84,8 +84,24 @@ func newRootCmd(dir string) *cobra.Command {
 
 func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
 	root := &cobra.Command{
-		Use:           "valete",
-		Short:         "Orquestra agentes dev e QA por troca de tarefas",
+		Use:   "valete",
+		Short: "Orquestra agentes dev e QA por troca de tarefas",
+		Long: `Valete orquestra dois agentes de IA — Dev (♥) e QA (♠) — em ciclos de validação:
+1. O Dev implementa a tarefa e o Valete grava .valete/tasks/<id>/brief.md.
+2. O QA valida arquivos, build/testes e grava .valete/tasks/<id>/report.md.
+3. Em caso de reprovação (status: failed), os problemas voltam ao Dev até aprovar
+   ou esgotar --max-attempts.
+
+Configuração opcional por projeto em .valete/config.json (papéis, presets, cota e --allow).
+Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.
+
+Primeira vez usando o Valete? Rode: valete first-use`,
+		Example: `  valete first-use
+  valete doctor
+  valete models
+  valete run --goal "criar parser" --tui
+  valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-low --tui --goal "implementar API"
+  valete resume --allow "go mod tidy"`,
 		Version:       versionLine(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -96,8 +112,28 @@ func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
 		newStatusCmd(dir),
 		newModelsCmd(dir, deps),
 		newDoctorCmd(dir, deps),
+		newFirstUseCmd(),
 		newLogsCmd(dir),
 		newVersionCmd(),
 	)
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	root.InitDefaultHelpFlag()
+	root.InitDefaultVersionFlag()
+	if f := root.Flags().Lookup("help"); f != nil {
+		f.Usage = "exibe ajuda sobre o comando"
+	}
+	if f := root.Flags().Lookup("version"); f != nil {
+		f.Usage = "exibe a versão do valete"
+	}
+	for _, sub := range root.Commands() {
+		switch sub.Name() {
+		case "help":
+			sub.Short = "Exibe ajuda sobre qualquer comando"
+			sub.Aliases = []string{"h", "ajuda"}
+		case "completion":
+			sub.Short = "Gera script de autocompletar para o shell"
+		}
+	}
 	return root
 }

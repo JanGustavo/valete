@@ -12,6 +12,7 @@ import (
 func devPrompt(goal string, attempt, maxAttempts int, problems []string, prevErr string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tentativa %d/%d da tarefa.\nObjetivo: %s\n", attempt, maxAttempts, goal)
+	b.WriteString("\nComece pelo código. Não explore o ambiente com comandos desnecessários. Se não existir go.mod, crie com `go mod init`.\n")
 	if len(problems) > 0 {
 		b.WriteString("\nO QA reprovou a tentativa anterior. Corrija:\n")
 		for _, problem := range problems {
@@ -60,9 +61,7 @@ func briefContent(goal string, attempt int, text string, prevProblems []string, 
 func qaPrompt(task state.Task) string {
 	return fmt.Sprintf(
 		"Valide a tarefa %q.\n"+
-			"Antes do veredito, inspecione os arquivos, compile e execute os testes (use go build e go test quando existirem).\n"+
-			"Execute também go vet ./... quando aplicável e revise o diff real contra o objetivo da tarefa.\n"+
-			"Se algum comando de verificação falhar ou for bloqueado por permissão, reprove com status \"failed\" e descreva exatamente o comando e a causa.\n"+
+			"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
 			"Brief: .valete/tasks/%s/brief.md\n"+
 			"Escreva o veredito em .valete/tasks/%s/report.md seguindo EXATAMENTE este formato:\n"+
 			"---\n"+

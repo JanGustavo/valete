@@ -17,14 +17,34 @@ var (
 	ErrPermissionDenied     = errors.New("agy: permissão negada no modo headless")
 )
 
-// PermissionDeniedError lista as ações que o agy negou e sugere --allow.
+// PermissionDeniedError lista as ações e os comandos que o agy negou e
+// sugere --allow para os segmentos ainda não cobertos pelas regras locais.
 type PermissionDeniedError struct {
-	Actions []string
-	Stderr  string
+	Actions  []string
+	Commands []string
+	Rules    []string
+	Stderr   string
 }
 
 func (e *PermissionDeniedError) Error() string {
 	msg := ErrPermissionDenied.Error()
+	if len(e.Commands) > 0 {
+		if len(e.Commands) == 1 {
+			msg += ": comando negado: " + e.Commands[0]
+		} else {
+			msg += ": comandos negados: " + strings.Join(e.Commands, "; ")
+		}
+		if suggestions := e.AllowSuggestions(); len(suggestions) > 0 {
+			flags := make([]string, 0, len(suggestions))
+			for _, suggestion := range suggestions {
+				flags = append(flags, fmt.Sprintf("--allow %q", suggestion))
+			}
+			msg += ". Tente: " + strings.Join(flags, ", ")
+			msg += " (possivelmente; as regras globais do usuário não são conhecidas)"
+		}
+		return msg
+	}
+
 	if len(e.Actions) > 0 {
 		msg += ": ações negadas: " + strings.Join(e.Actions, ", ")
 	}
@@ -40,6 +60,93 @@ func (e *PermissionDeniedError) Unwrap() error { return ErrPermissionDenied }
 
 // Permanent indica erro determinístico que não se resolve repetindo a chamada.
 func (e *PermissionDeniedError) Permanent() bool { return true }
+
+// PermissionDenied sinaliza ao orquestrador que a falha é de permissão.
+func (e *PermissionDeniedError) PermissionDenied() bool { return true }
+
+// AllowSuggestions devolve os segmentos de comando não cobertos por Rules,
+// na ordem em que apareceram e sem repetição.
+func (e *PermissionDeniedError) AllowSuggestions() []string {
+	var (
+		out  []string
+		seen = make(map[string]bool)
+	)
+	for _, command := range e.Commands {
+		for _, segment := range splitCommand(command) {
+			if coveredByRules(segment, e.Rules) || seen[segment] {
+				continue
+			}
+			seen[segment] = true
+			out = append(out, segment)
+		}
+	}
+	return out
+}
+
+// splitCommand divide comandos encadeados (&&, ||, ;, |) em segmentos
+// simples, preservando redirecionamentos de descritor como 2>&1 ou &>.
+func splitCommand(command string) []string {
+	var parts []string
+	var cur strings.Builder
+
+	for i := 0; i < len(command); i++ {
+		ch := command[i]
+		switch ch {
+		case ';', '|':
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if ch == '|' && i+1 < len(command) && command[i+1] == '|' {
+				i++
+			}
+		case '&':
+			if isRedirectAmpersand(command, i) {
+				cur.WriteByte(ch)
+				continue
+			}
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if i+1 < len(command) && command[i+1] == '&' {
+				i++
+			}
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	parts = append(parts, cur.String())
+
+	out := make([]string, 0, len(parts))
+	for _, segment := range parts {
+		if normalized := strings.Join(strings.Fields(segment), " "); normalized != "" {
+			out = append(out, normalized)
+		}
+	}
+	return out
+}
+
+func isRedirectAmpersand(cmd string, i int) bool {
+	if i > 0 && (cmd[i-1] == '>' || cmd[i-1] == '<') {
+		return true
+	}
+	if i+1 < len(cmd) && cmd[i+1] == '>' {
+		return true
+	}
+	return false
+}
+
+// coveredByRules informa se o prefixo do segmento casa com alguma regra.
+func coveredByRules(segment string, rules []string) bool {
+	segment = strings.Join(strings.Fields(segment), " ")
+	for _, rule := range rules {
+		rule = strings.Join(strings.Fields(rule), " ")
+		if rule == "" {
+			continue
+		}
+		if segment == rule || strings.HasPrefix(segment, rule+" ") {
+			return true
+		}
+	}
+	return false
+}
 
 // truncateStderr limita o stderr exibido na mensagem de erro.
 func truncateStderr(s string) string {
@@ -135,7 +242,7 @@ func (e *ResultError) Unwrap() error { return e.Kind }
 
 // permissionDeniedError detecta a negação automática do modo headless:
 // denied_actions preenchido, ou response vazia com o aviso no stderr.
-func permissionDeniedError(res *wireResult, stderr string) error {
+func (a *Agent) permissionDeniedError(res *wireResult, stderr string, commands []string) error {
 	actions := make([]string, 0, len(res.DeniedActions))
 	for _, denied := range res.DeniedActions {
 		name := strings.TrimSpace(denied.DisplayName)
@@ -146,11 +253,19 @@ func permissionDeniedError(res *wireResult, stderr string) error {
 			actions = append(actions, name)
 		}
 	}
-	if len(actions) > 0 {
-		return &PermissionDeniedError{Actions: actions, Stderr: stderr}
+	if len(commands) == 0 {
+		commands = nil
+	}
+	if len(actions) > 0 || (len(commands) > 0 && strings.TrimSpace(res.Response) == "") {
+		return &PermissionDeniedError{
+			Actions:  actions,
+			Commands: commands,
+			Rules:    a.allowRules,
+			Stderr:   stderr,
+		}
 	}
 	if strings.TrimSpace(res.Response) == "" && strings.Contains(stderr, "headless mode cannot prompt") {
-		return &PermissionDeniedError{Stderr: stderr}
+		return &PermissionDeniedError{Commands: commands, Rules: a.allowRules, Stderr: stderr}
 	}
 	return nil
 }

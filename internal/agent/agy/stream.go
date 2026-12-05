@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -85,6 +86,9 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	sawInit := false
 	terminal := false
 	var pending *wireResult
+	var deniedCommands []string
+	var silentCommands []string
+	var activeCommand string
 
 	ensureInit := func() bool {
 		if initSent {
@@ -128,6 +132,25 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 			}
 			if step.ConversationID != "" {
 				sessionID = step.ConversationID
+			}
+			if step.ToolInfo != nil {
+				cmdLine := strings.TrimSpace(step.ToolInfo.Parameters.CommandLine)
+				switch step.State {
+				case "ACTIVE":
+					if cmdLine != "" {
+						activeCommand = cmdLine
+					}
+				case "DONE":
+					activeCommand = ""
+					if cmdLine != "" && step.ToolInfo.Error == nil && strings.TrimSpace(step.ToolInfo.Output) == "" {
+						silentCommands = appendUnique(silentCommands, cmdLine)
+					}
+				case "ERROR":
+					activeCommand = ""
+					if cmdLine != "" && step.ToolInfo.Error != nil && isPermissionToolError(step.ToolInfo.Error.Message) {
+						deniedCommands = appendUnique(deniedCommands, cmdLine)
+					}
+				}
 			}
 			if step.StepType == "agent_response" && step.TextDelta != "" {
 				if !ensureInit() {
@@ -185,7 +208,13 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	log.finish(exitCode, stderr)
 
 	if pending != nil {
-		emitResult(ctx, ch, sessionID, pending, stderr)
+		if len(deniedCommands) == 0 {
+			deniedCommands = silentCommands
+			if len(deniedCommands) == 0 && activeCommand != "" {
+				deniedCommands = []string{activeCommand}
+			}
+		}
+		a.emitResult(ctx, ch, sessionID, req.SessionID, sawInit, pending, exitCode, stderr, deniedCommands)
 		return
 	}
 
@@ -235,13 +264,21 @@ func emit(ctx context.Context, ch chan<- agent.Event, ev agent.Event) bool {
 }
 
 // emitResult emite o único evento terminal do turno.
-func emitResult(ctx context.Context, ch chan<- agent.Event, sessionID string, res *wireResult, stderr string) {
-	if err := permissionDeniedError(res, stderr); err != nil {
+func (a *Agent) emitResult(ctx context.Context, ch chan<- agent.Event, sessionID, reqSessionID string, sawInit bool, res *wireResult, exitCode int, stderr string, deniedCommands []string) {
+	if err := a.permissionDeniedError(res, stderr, deniedCommands); err != nil {
 		emit(ctx, ch, agent.Event{Kind: agent.EventError, SessionID: sessionID, Err: err})
 		return
 	}
 
 	if isSuccess(res) {
+		if exitCode != 0 {
+			emit(ctx, ch, agent.Event{
+				Kind:      agent.EventError,
+				SessionID: sessionID,
+				Err:       exitError(reqSessionID, sawInit, exitCode, stderr),
+			})
+			return
+		}
 		emit(ctx, ch, agent.Event{
 			Kind:      agent.EventResult,
 			SessionID: sessionID,
@@ -261,4 +298,23 @@ func emitResult(ctx context.Context, ch chan<- agent.Event, sessionID string, re
 
 func isSuccess(res *wireResult) bool {
 	return res.Status == "SUCCESS" && res.FinishedReason == ""
+}
+
+// isPermissionToolError identifica mensagens de erro de ferramenta causadas
+// por bloqueio de permissão em modo headless.
+func isPermissionToolError(msg string) bool {
+	lower := strings.ToLower(msg)
+	return strings.Contains(lower, "permission") ||
+		strings.Contains(lower, "headless mode cannot prompt") ||
+		strings.Contains(lower, "denied")
+}
+
+// appendUnique adiciona value se ainda não estiver em values.
+func appendUnique(values []string, value string) []string {
+	for _, existing := range values {
+		if existing == value {
+			return values
+		}
+	}
+	return append(values, value)
 }

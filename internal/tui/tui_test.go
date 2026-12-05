@@ -44,7 +44,7 @@ func TestInitialView(t *testing.T) {
 	view := m.View()
 
 	for _, want := range []string{
-		"VALETE", "♥ FAKE-DEV", "♠ FAKE-QA", "estado: IDLE",
+		"VALETE", "♥ DEV · FAKE-DEV", "♠ QA · FAKE-QA", "estado: IDLE",
 		"criar parser", "00:00", "▸ detalhes",
 	} {
 		if !strings.Contains(view, want) {
@@ -358,5 +358,99 @@ func TestUsageAccumulatesAndShowsCacheRead(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "tokens: 150 (cache 60)") {
 		t.Fatalf("View sem uso acumulado e cache:\n%s", view)
+	}
+}
+
+func TestCopyEmptyCardAndNoSessionShowToast(t *testing.T) {
+	cp := &fakeCopier{err: errors.New("sem clipboard")}
+	m := NewModel(Config{
+		DevName:   "dev",
+		QAName:    "qa",
+		Goal:      "vazio",
+		Events:    make(chan orchestrator.Event),
+		Clipboard: cp,
+	})
+
+	// y em carta vazia não chama Copier e avisa no rodapé.
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "nada para copiar") {
+		t.Fatalf("View sem aviso de carta vazia:\n%s", m.View())
+	}
+
+	// Y sem sessão/taskID avisa no rodapé.
+	m, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "report ainda indisponível") {
+		t.Fatalf("View sem aviso de report indisponível:\n%s", m.View())
+	}
+
+	// Erro do Copier aparece no toast sem quebrar a TUI.
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "algo"}})
+	m, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "erro ao copiar carta: sem clipboard") {
+		t.Fatalf("View sem toast de erro:\n%s", m.View())
+	}
+}
+
+func TestStreamingDeltasGroupedIntoCoherentLines(t *testing.T) {
+	m := newTestModel()
+	for _, chunk := range []string{"hello.", "go: `Tes", "tGreeting` passou\n", "- `go run hello.go`: ok\n"} {
+		m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: chunk}})
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	view := m.View()
+	if !strings.Contains(view, "hello.go: `TestGreeting` passou") {
+		t.Fatalf("deltas fragmentados em vez de linha completa:\n%s", view)
+	}
+	if !strings.Contains(view, "- `go run hello.go`: ok") {
+		t.Fatalf("segunda linha ausente:\n%s", view)
+	}
+}
+
+func TestErrorBoxVisibleEvenCollapsedAndToggleAll(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	longErr := "agy: permissão negada no modo headless: comando negado: go build && rm -f hello; para retomar: valete resume task-1 --allow \"rm -f hello\""
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventError, Role: "qa", Err: errors.New(longErr)}})
+
+	// Sem expandir nenhuma carta, a caixa ERRO exibe o comando completo e o resume.
+	view := m.View()
+	for _, want := range []string{"✕ ERRO", "rm -f hello", "valete resume task-1"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("View sem %q na caixa de erro:\n%s", want, view)
+		}
+	}
+
+	// Tecla 'a' expande e recolhe todas as cartas.
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	if !m.cards[0].expanded || !m.cards[1].expanded {
+		t.Fatal("tecla 'a' deveria expandir ambas as cartas")
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	if m.cards[0].expanded || m.cards[1].expanded {
+		t.Fatal("segunda tecla 'a' deveria recolher ambas as cartas")
+	}
+}
+
+func TestResponsiveLayoutNarrowAndWide(t *testing.T) {
+	m := newTestModel()
+
+	// Terminal estreito (< 82 cols) empilha as cartas verticalmente sem estourar.
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 60, Height: 24})
+	outerW, totalW, cardW, stacked := m.layoutWidths()
+	if !stacked || outerW != 60 || cardW != 56 || totalW != 56 {
+		t.Fatalf("estreito = (%d,%d,%d,%v)", outerW, totalW, cardW, stacked)
+	}
+	if view := m.View(); !strings.Contains(view, "DEV") || !strings.Contains(view, "QA") {
+		t.Fatalf("view estreita sem cartas:\n%s", view)
+	}
+
+	// Terminal largo (200 cols) expande para 2 colunas amplas.
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 40})
+	outerW, totalW, cardW, stacked = m.layoutWidths()
+	if stacked || outerW != 200 || totalW <= 120 || cardW < 80 {
+		t.Fatalf("largo = (%d,%d,%d,%v)", outerW, totalW, cardW, stacked)
 	}
 }

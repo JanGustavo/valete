@@ -24,6 +24,11 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Executa uma tarefa com os agentes",
+		Long:  "Inicia o ciclo Dev ↔ QA para um objetivo (--goal), gravando estado em .valete/state.json e handoffs em <workdir>/.valete/tasks/<id>/.",
+		Example: `  valete run --goal "criar parser"
+  valete run --goal "criar parser" --tui --copy
+  valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-medium --workdir /tmp/proj --goal "criar hello.go"
+  valete run --preset economico --allow "go mod tidy" --goal "atualizar módulos"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(opts.goal) == "" {
 				return withExitCode(exitUsage, fmt.Errorf("run: --goal é obrigatório"))
@@ -45,11 +50,13 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do agy para o QA (ex.: gemini-4-hydrogen-low)")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")
 	cmd.Flags().StringVar(&opts.qaEffort, "qa-effort", "", "esforço do QA (low|medium|high|xhigh|max)")
-	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo em `agy models`")
+	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo via agy models")
 	cmd.Flags().StringVar(&opts.workDir, "workdir", "", "diretório de trabalho dos agentes (padrão: diretório atual)")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout da tarefa inteira")
 	cmd.Flags().StringVar(&opts.logDir, "log-dir", "", "diretório dos logs por turno (padrão: <workdir>/.valete/logs)")
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, `libera um comando literal no modo headless (repetível; ex.: --allow "go test")`)
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
+	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
+	registerExecCompletions(cmd, dir, resolved)
 	return cmd
 }

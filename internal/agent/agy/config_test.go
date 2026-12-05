@@ -133,3 +133,28 @@ func TestNewWithoutSandbox(t *testing.T) {
 		t.Fatalf("args sem o timeout padrão: %#v", runner.args)
 	}
 }
+
+func TestDefaultAllowRulesT16(t *testing.T) {
+	rules := DefaultAllowRules()
+	has := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		has[r] = true
+	}
+
+	want := []string{
+		"go build", "go test", "go vet", "go run", "go fmt", "gofmt",
+		"go version", "go env", "go list", "go mod init",
+		"mkdir", "pwd", "ls", "cat", "find",
+		"git status", "git diff",
+	}
+	for _, rule := range want {
+		if !has[rule] {
+			t.Errorf("DefaultAllowRules sem %q", rule)
+		}
+	}
+	for _, networkRule := range []string{"go get", "go mod tidy", "go install", "go"} {
+		if has[networkRule] {
+			t.Errorf("DefaultAllowRules não deve liberar %q por padrão", networkRule)
+		}
+	}
+}

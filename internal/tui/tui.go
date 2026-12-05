@@ -48,8 +48,15 @@ type Config struct {
 	ReportReader ReportReader
 }
 
+// Result resume o estado final quando o painel encerra.
+type Result struct {
+	TaskID string
+	Status state.Status
+}
+
 // card é uma "carta" de agente no painel.
 type card struct {
+	role       string
 	name       string
 	suit       string
 	info       agent.Info
@@ -69,8 +76,11 @@ type Model struct {
 	cursor       int
 	status       state.Status
 	taskID       string
+	attempt      int
 	started      time.Time
 	now          time.Time
+	width        int
+	height       int
 	events       <-chan orchestrator.Event
 	lastError    string
 	copier       Copier
@@ -89,6 +99,7 @@ func NewModel(cfg Config) Model {
 	return Model{
 		cards: []*card{
 			{
+				role:   "DEV",
 				name:   cfg.DevName,
 				suit:   "♥",
 				info:   cfg.DevInfo,
@@ -96,6 +107,7 @@ func NewModel(cfg Config) Model {
 				goal:   cfg.Goal,
 			},
 			{
+				role:   "QA",
 				name:   cfg.QAName,
 				suit:   "♠",
 				info:   cfg.QAInfo,
@@ -107,6 +119,8 @@ func NewModel(cfg Config) Model {
 		taskID:       cfg.TaskID,
 		started:      now,
 		now:          now,
+		width:        96,
+		height:       28,
 		events:       cfg.Events,
 		copier:       copier,
 		reportReader: cfg.ReportReader,
@@ -116,14 +130,21 @@ func NewModel(cfg Config) Model {
 // FinalStatus devolve o último estado conhecido da tarefa.
 func (m Model) FinalStatus() state.Status { return m.status }
 
+// TaskID devolve o ID capturado da tarefa corrente.
+func (m Model) TaskID() string { return m.taskID }
+
 // Init inicia a escuta de eventos e o relógio do painel.
 func (m Model) Init() tea.Cmd {
 	return tea.Batch(waitForEvent(m.events), tick())
 }
 
-// Update trata teclas e eventos do orquestrador.
+// Update trata teclas, redimensionamento e eventos do orquestrador.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		return m, nil
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "ctrl+c", "q", "esc":
@@ -134,6 +155,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = (m.cursor + 1) % len(m.cards)
 		case "enter":
 			m.cards[m.cursor].expanded = !m.cards[m.cursor].expanded
+		case "a", "e":
+			expand := !m.allExpanded()
+			for _, c := range m.cards {
+				c.expanded = expand
+			}
 		case "y":
 			return m, m.copySelectedCardCmd()
 		case "Y":
@@ -166,21 +192,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// Run executa o painel até o canal fechar ou o usuário sair.
-func Run(ctx context.Context, cfg Config) error {
-	program := tea.NewProgram(NewModel(cfg), tea.WithContext(ctx))
+func (m Model) allExpanded() bool {
+	for _, c := range m.cards {
+		if !c.expanded {
+			return false
+		}
+	}
+	return len(m.cards) > 0
+}
+
+// Run executa o painel em tela alternativa até o canal fechar ou o usuário sair.
+func Run(ctx context.Context, cfg Config) (Result, error) {
+	program := tea.NewProgram(NewModel(cfg), tea.WithContext(ctx), tea.WithAltScreen())
 	final, err := program.Run()
 	if err != nil {
-		return fmt.Errorf("tui: executar painel: %w", err)
+		return Result{}, fmt.Errorf("tui: executar painel: %w", err)
 	}
 	if model, ok := final.(Model); ok {
-		return model.failureError()
+		return Result{TaskID: model.taskID, Status: model.status}, model.failureError()
 	}
-	return nil
+	return Result{}, nil
 }
 
 // failureError devolve a causa completa quando a tarefa terminou em FAILED.
-// O cmd imprime esse erro no stderr depois que a TUI sai.
 func (m Model) failureError() error {
 	if m.status != state.StatusFailed {
 		return nil
@@ -192,9 +226,7 @@ func (m Model) failureError() error {
 }
 
 type eventMsg struct{ ev orchestrator.Event }
-
 type eventsClosedMsg struct{}
-
 type tickMsg time.Time
 
 type copyResultMsg struct {
@@ -259,6 +291,7 @@ func (m *Model) apply(ev orchestrator.Event) {
 			c.status = ev.Status
 		}
 	case orchestrator.EventAttempt:
+		m.attempt = ev.Attempt
 		for _, c := range m.cards {
 			c.attempts = ev.Attempt
 			c.lastOutput = ""
@@ -268,7 +301,6 @@ func (m *Model) apply(ev orchestrator.Event) {
 		if c := m.cardFor(ev.Role); c != nil {
 			c.status = state.StatusRunning
 			c.lastOutput += ev.Text
-			c.note(ev.Text)
 		}
 	case orchestrator.EventUsage:
 		if c := m.cardFor(ev.Role); c != nil && ev.Usage != nil {
@@ -285,9 +317,6 @@ func (m *Model) apply(ev orchestrator.Event) {
 	}
 }
 
-// applyError guarda a última falha na carta do papel que falhou. Erros sem
-// papel (timeout da tarefa, por exemplo) atualizam as cartas já marcadas; se
-// nenhuma estiver marcada, atingem as duas.
 func (m *Model) applyError(ev orchestrator.Event) {
 	msg := ev.Err.Error()
 	m.lastError = msg
@@ -343,8 +372,27 @@ func (c *card) note(text string) {
 	if text == "" {
 		return
 	}
+	if len(c.notes) > 0 && c.notes[len(c.notes)-1] == text {
+		return
+	}
 	c.notes = append(c.notes, text)
 	if len(c.notes) > maxNotes {
 		c.notes = c.notes[len(c.notes)-maxNotes:]
 	}
+}
+
+// recentNotes combina notas de evento e as últimas linhas completas da saída
+// textual, evitando exibir fragmentos soltos de tokens em streaming.
+func (c *card) recentNotes() []string {
+	var out []string
+	out = append(out, c.notes...)
+	for _, line := range strings.Split(strings.ReplaceAll(c.lastOutput, "\r\n", "\n"), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) > maxNotes {
+		out = out[len(out)-maxNotes:]
+	}
+	return out
 }

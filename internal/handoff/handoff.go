@@ -149,7 +149,8 @@ func (h *Handoff) taskDir(taskID string) (string, error) {
 // parseReport extrai status e problemas do report.md, tolerando cercas de
 // código, aspas em status e bullets "-", "*" ou listas numeradas.
 func parseReport(raw []byte) (Report, error) {
-	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
+	text := strings.TrimPrefix(string(raw), "\xef\xbb\xbf")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
 	lines := stripOuterFence(strings.Split(text, "\n"))
 
 	start := 0

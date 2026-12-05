@@ -18,11 +18,27 @@ make build
 go build -o valete ./cmd/valete
 ```
 
+### Instalar no `PATH` e ativar autocompletar (`Tab`)
+
+Para usar `valete` de qualquer pasta (sem `./valete`) e completar subcomandos,
+flags, modelos, presets, tarefas e logs com `Tab`:
+
+```sh
+make install
+source ~/.local/share/bash-completion/completions/valete   # só na sessão atual do bash
+valete first-use                                         # abre o guia visual de primeiro uso
+```
+
+Para Zsh ou Fish, gere o script correspondente com `valete completion zsh` ou
+`valete completion fish`.
+
 ## Fluxo de uma tarefa
 
 1. O Dev implementa e responde em texto.
 2. O Valete grava `.valete/tasks/<id>/brief.md` (incluindo resumo do Dev,
-   problemas anteriores sendo corrigidos e snapshot `git status`/`git diff`).
+   problemas anteriores sendo corrigidos e snapshot `git status`/`git diff`,
+   excluindo arquivos sensíveis como `.env*`/`*.pem`/`*.key` e limitado a 20 KB;
+   use `--no-diff` para desativar).
 3. O QA lê o brief, inspeciona os arquivos/testes e grava
    `.valete/tasks/<id>/report.md`:
 
@@ -51,7 +67,8 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 ## Comandos
 
 ```sh
-valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard e git
+valete first-use                      # abre o guia visual interativo de primeiro uso (aliases: first_use, guia)
+valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
 valete run --goal "criar parser" --tui --copy
@@ -64,7 +81,8 @@ valete version [--json]               # exibe versão, commit e data de build
 ### Painel interativo (`--tui`)
 
 - `←/→` ou `tab` (e `h/l`): troca a carta (Dev ♥ / QA ♠)
-- `enter`: expande/recolhe detalhes (modelo, esforço, cota, tokens + cache, tentativas e notas)
+- `enter`: expande/recolhe detalhes da carta selecionada (modelo, esforço, cota, tokens + cache, tentativas e últimas linhas)
+- `a` (ou `e`): expande/recolhe todas as cartas de uma vez
 - `y`: copia o último erro ou a última saída completa da carta selecionada
 - `Y`: copia o conteúdo integral de `report.md` da tarefa atual
 - `q` / `esc` / `ctrl+c`: encerra o painel e cancela a execução pendente
@@ -73,6 +91,15 @@ O clipboard tenta **OSC 52** primeiro (com suporte a `tmux`) e usa `wl-copy`,
 `xclip`, `xsel` ou `pbcopy` como fallback. Defina `VALETE_CLIPBOARD=native` para
 priorizar a ferramenta nativa do sistema (útil no Wayland/COSMIC caso o terminal
 não interprete OSC 52).
+
+### Exemplo rápido de ponta a ponta (sem gastar cota)
+
+```sh
+tmp=$(mktemp -d)
+./valete run --workdir "$tmp" --goal "criar parser" --json
+./valete status
+./valete logs --workdir "$tmp"
+```
 
 ## Configuração (`.valete/config.json`)
 
@@ -134,6 +161,7 @@ Flags principais de `run` (e `resume`):
 | `--json` | `false` | eventos e resumo em NDJSON |
 | `--copy` | `false` | copia o resultado final para o clipboard |
 | `--allow` | — | libera comando literal adicional no modo headless (repetível) |
+| `--no-diff` | `false` | não inclui o snapshot `git status`/`git diff` no `brief.md` |
 | `--skip-permissions` | `false` | opt-in inseguro para `--dangerously-skip-permissions` |
 | `--skip-model-check` | `false` | pula validação de modelo contra `agy models` |
 
@@ -153,6 +181,19 @@ atinge `<= quota_warn_pct` e aplica `fallback_model` se estiver em `0%`.
 
 No modo `-p`, o Valete liga `--sandbox` e `--mode accept-edits` por padrão e
 **nunca** usa `--dangerously-skip-permissions` sem `--skip-permissions`.
+
+Por padrão, o adapter `agy` libera apenas comandos locais seguros:
+`go build`, `go test`, `go vet`, `go run`, `go fmt`, `gofmt`, `go version`,
+`go env`, `go list`, `go mod init`, `mkdir`, `pwd`, `ls`, `cat`, `find`,
+`git status` e `git diff`.
+
+- Comandos que acessam rede (`go get`, `go mod tidy`, `go install`) ficam
+  bloqueados por padrão; libere-os explicitamente via `--allow "<comando>"`
+  (inclusive em `valete resume <task-id> --allow "<comando>"`) ou no
+  `.valete/config.json`.
+- **Atenção:** passar `--allow "go"` libera o toolchain Go inteiro, incluindo
+  comandos de rede (`go get`, `go mod tidy`, `go install`). Prefira regras
+  específicas como `--allow "go mod tidy"`.
 
 ## Documentação adicional
 

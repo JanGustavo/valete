@@ -6,17 +6,23 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jangustavo/valete/internal/agent"
+	"github.com/jangustavo/valete/internal/state"
 )
 
 var (
-	colorRed   = lipgloss.Color("#C8102E")
-	colorCream = lipgloss.Color("#F5F0E6")
-	colorInk   = lipgloss.Color("#1A1A1A")
-
-	appStyle = lipgloss.NewStyle().
-			Background(colorCream).
-			Foreground(colorInk).
-			Padding(1, 2)
+	colorRed       = lipgloss.Color("#C8102E")
+	colorRedBright = lipgloss.Color("#FF6B7D")
+	colorCream     = lipgloss.Color("#F5F0E6")
+	colorInk       = lipgloss.Color("#1A1A1A")
+	colorSurface   = lipgloss.Color("#232127")
+	colorErrorBg   = lipgloss.Color("#2B1B1F")
+	colorBorder    = lipgloss.Color("#3D3742")
+	colorMuted     = lipgloss.Color("#9C9488")
+	colorGreen     = lipgloss.Color("#4ADE80")
+	colorAmber     = lipgloss.Color("#FBBF24")
+	colorCyan      = lipgloss.Color("#38BDF8")
 
 	headerStyle = lipgloss.NewStyle().
 			Background(colorRed).
@@ -24,90 +30,292 @@ var (
 			Bold(true).
 			Padding(0, 1)
 
+	labelStyle = lipgloss.NewStyle().
+			Background(colorSurface).
+			Foreground(colorMuted)
+
+	valueStyle = lipgloss.NewStyle().
+			Background(colorSurface).
+			Foreground(colorCream)
+
 	helpStyle = lipgloss.NewStyle().
-			Foreground(colorInk).
-			Faint(true)
+			Background(colorSurface).
+			Foreground(colorMuted).
+			Padding(0, 1)
+
+	toastStyle = lipgloss.NewStyle().
+			Background(colorInk).
+			Foreground(colorGreen).
+			Bold(true)
 )
 
-// View desenha o cabeçalho, as cartas e a ajuda de teclas.
+// View desenha o painel de forma responsiva (2 colunas amplas em telas
+// largas, ou empilhado em terminais estreitos) com delimitação por cores.
 func (m Model) View() string {
-	cards := make([]string, 0, len(m.cards))
+	outerW, totalW, cardW, stacked := m.layoutWidths()
+
+	header := m.renderHeader(outerW)
+
+	bodies := make([]string, len(m.cards))
+	maxLines := 0
 	for i, c := range m.cards {
-		cards = append(cards, m.renderCard(c, i == m.cursor))
+		bodies[i] = m.renderCardBody(c, i == m.cursor, cardW-4)
+		if lines := strings.Count(bodies[i], "\n") + 1; lines > maxLines {
+			maxLines = lines
+		}
 	}
-	row := lipgloss.JoinHorizontal(lipgloss.Top, cards...)
-	help := helpStyle.Render("←/→ seleciona • enter expande • y copia • Y report • q sai")
 
-	parts := []string{
-		headerStyle.Render("♦ VALETE ♣"),
-		"",
-		row,
-		"",
-		help,
+	renderedCards := make([]string, len(m.cards))
+	for i, body := range bodies {
+		if !stacked {
+			body = padBodyLines(body, maxLines)
+		}
+		renderedCards[i] = cardStyle(i == m.cursor, cardW).Render(body)
 	}
+
+	var row string
+	if stacked {
+		row = lipgloss.JoinVertical(lipgloss.Left, renderedCards[0], "", renderedCards[1])
+	} else {
+		spacer := lipgloss.NewStyle().Background(colorInk).Render("  ")
+		row = lipgloss.JoinHorizontal(lipgloss.Top, renderedCards[0], spacer, renderedCards[1])
+	}
+
+	sections := []string{row}
+	if m.lastError != "" {
+		sections = append(sections, "", m.renderErrorBox(totalW))
+	}
+
+	content := lipgloss.JoinVertical(lipgloss.Left, sections...)
+	centered := lipgloss.PlaceHorizontal(
+		outerW,
+		lipgloss.Center,
+		content,
+		lipgloss.WithWhitespaceBackground(colorInk),
+	)
+
+	helpText := "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
+	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
+	bottomParts := []string{header, "", centered, "", footer}
 	if m.toast != "" {
-		parts = append(parts, helpStyle.Render(m.toast))
+		bottomParts = append(bottomParts, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
 	}
 
-	return appStyle.Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	full := lipgloss.NewStyle().
+		Background(colorInk).
+		Foreground(colorCream).
+		Render(lipgloss.JoinVertical(lipgloss.Left, bottomParts...))
+
+	if m.width > 0 && m.height > 0 {
+		return lipgloss.Place(
+			m.width,
+			m.height,
+			lipgloss.Center,
+			lipgloss.Top,
+			full,
+			lipgloss.WithWhitespaceBackground(colorInk),
+		)
+	}
+	return full
 }
 
-func (m Model) renderCard(c *card, selected bool) string {
+func (m Model) layoutWidths() (outerW, totalW, cardW int, stacked bool) {
+	outerW = m.width
+	if outerW <= 0 {
+		outerW = 96
+	}
+	avail := outerW - 4
+	if avail < 36 {
+		avail = 36
+	}
+	if outerW < 82 {
+		stacked = true
+		cardW = avail
+		totalW = cardW
+		return outerW, totalW, cardW, stacked
+	}
+	if avail > 180 {
+		avail = 180
+	}
+	cardW = (avail - 2) / 2
+	totalW = cardW*2 + 2
+	return outerW, totalW, cardW, false
+}
+
+func (m Model) renderHeader(outerW int) string {
+	left := "♦ VALETE ♣"
+	rightParts := []string{fmt.Sprintf("estado: %s", m.status)}
+	if m.attempt > 0 {
+		rightParts = append(rightParts, fmt.Sprintf("tentativa %d", m.attempt))
+	}
+	rightParts = append(rightParts, formatDuration(m.elapsed()))
+	right := strings.Join(rightParts, "  •  ")
+
+	inner := outerW - 2
+	gap := inner - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 2 {
+		gap = 2
+	}
+	line := left + strings.Repeat(" ", gap) + right
+	return headerStyle.Width(outerW).Render(line)
+}
+
+func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	marker := "▸"
 	if c.expanded {
 		marker = "▾"
 	}
 
+	suitColor := colorRedBright
+	if c.role == "QA" {
+		suitColor = colorCyan
+	}
+	suitStyled := lipgloss.NewStyle().Bold(true).Foreground(suitColor).Background(colorSurface).Render(c.suit)
+	roleStyled := lipgloss.NewStyle().Bold(true).Foreground(colorCream).Background(colorSurface).Render(fmt.Sprintf("%s · %s", c.role, strings.ToUpper(orDash(c.name))))
+	badge := ""
+	if selected {
+		badge = " " + lipgloss.NewStyle().Foreground(colorAmber).Background(colorSurface).Bold(true).Render("●")
+	}
+
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", c.suit, strings.ToUpper(c.name))
-	fmt.Fprintf(&b, "estado: %s\n", c.status)
-	fmt.Fprintf(&b, "tarefa: %s\n", truncate(c.goal, 28))
-	fmt.Fprintf(&b, "tempo:  %s\n", formatDuration(m.elapsed()))
-	fmt.Fprintf(&b, "%s detalhes", marker)
+	fmt.Fprintf(&b, "%s %s%s\n", suitStyled, roleStyled, badge)
+	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("estado:"), statusBadge(c.status))
+	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tarefa:"), valueStyle.Render(truncate(c.goal, max(16, innerW-8))))
+	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tempo: "), valueStyle.Render(formatDuration(m.elapsed())))
+	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
 
 	if c.expanded {
-		b.WriteString("\n")
-		fmt.Fprintf(&b, "modelo: %s\n", orDash(c.info.Model))
-		fmt.Fprintf(&b, "esforço: %s\n", orDash(c.info.Effort))
-		if len(c.info.Quota) == 0 {
-			b.WriteString("cota: —\n")
+		divider := lipgloss.NewStyle().Foreground(colorBorder).Background(colorSurface).Render(strings.Repeat("─", max(10, innerW)))
+		b.WriteString("\n" + divider + "\n")
+		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("modelo:"), lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render(truncate(orDash(c.info.Model), max(16, innerW-8))))
+		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("esforço:"), valueStyle.Render(orDash(c.info.Effort)))
+		for _, qLine := range formatQuotaLines(c.info.Quota, innerW) {
+			fmt.Fprintf(&b, "%s\n", qLine)
 		}
-		for _, q := range c.info.Quota {
-			fmt.Fprintf(&b, "cota: %s %s %d%%\n", q.Group, q.Window, q.RemainingPct)
-		}
+		tokStr := fmt.Sprintf("%d", c.tokens.Total)
 		if c.tokens.CacheRead > 0 {
-			fmt.Fprintf(&b, "tokens: %d (cache %d)\n", c.tokens.Total, c.tokens.CacheRead)
-		} else {
-			fmt.Fprintf(&b, "tokens: %d\n", c.tokens.Total)
+			tokStr = fmt.Sprintf("%d (cache %d)", c.tokens.Total, c.tokens.CacheRead)
 		}
-		fmt.Fprintf(&b, "tentativas: %d\n", c.attempts)
+		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tokens:"), valueStyle.Render(tokStr))
+		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tentativas:"), valueStyle.Render(fmt.Sprintf("%d", c.attempts)))
 		if c.lastError != "" {
-			fmt.Fprintf(&b, "erro: %s\n", truncate(c.lastError, 40))
+			fmt.Fprintf(&b, "%s %s\n", lipgloss.NewStyle().Foreground(colorRedBright).Background(colorSurface).Bold(true).Render("erro:"), valueStyle.Render(truncate(c.lastError, max(24, innerW-6))))
 		}
-		b.WriteString("últimos:\n")
-		if len(c.notes) == 0 {
-			b.WriteString("  —\n")
+		b.WriteString(labelStyle.Render("últimos:") + "\n")
+		notes := c.recentNotes()
+		if len(notes) == 0 {
+			b.WriteString(labelStyle.Render("  —") + "\n")
 		}
-		for _, note := range c.notes {
-			fmt.Fprintf(&b, "  %s\n", truncate(note, 28))
+		for _, note := range notes {
+			fmt.Fprintf(&b, "  %s\n", valueStyle.Render(truncate(note, max(16, innerW-2))))
 		}
 	}
 
-	return cardStyle(selected).Render(strings.TrimRight(b.String(), "\n"))
+	return strings.TrimRight(b.String(), "\n")
 }
 
-func cardStyle(selected bool) lipgloss.Style {
-	style := lipgloss.NewStyle().
+func (m Model) renderErrorBox(totalW int) string {
+	title := lipgloss.NewStyle().
+		Foreground(colorRedBright).
+		Background(colorErrorBg).
+		Bold(true).
+		Render("✕ ERRO")
+	body := lipgloss.NewStyle().
+		Foreground(colorCream).
+		Background(colorErrorBg).
+		Width(totalW - 4).
+		Render(m.lastError)
+
+	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorRed).
-		Background(colorCream).
-		Foreground(colorInk).
+		BorderBackground(colorInk).
+		Background(colorErrorBg).
+		Foreground(colorCream).
 		Padding(0, 1).
-		Width(34)
+		Width(totalW).
+		Render(title + "\n" + body)
+}
+
+func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
+	if len(quota) == 0 {
+		return []string{labelStyle.Render("cota:") + " " + labelStyle.Render("—")}
+	}
+	type pair struct {
+		group string
+		items []string
+		low   bool
+	}
+	var order []string
+	grouped := make(map[string]*pair)
+	for _, q := range quota {
+		p, ok := grouped[q.Group]
+		if !ok {
+			p = &pair{group: q.Group}
+			grouped[q.Group] = p
+			order = append(order, q.Group)
+		}
+		if q.RemainingPct <= 15 {
+			p.low = true
+		}
+		p.items = append(p.items, fmt.Sprintf("%s %d%%", q.Window, q.RemainingPct))
+	}
+
+	lines := make([]string, 0, len(order))
+	for _, g := range order {
+		p := grouped[g]
+		valColor := colorCream
+		if p.low {
+			valColor = colorAmber
+		}
+		text := fmt.Sprintf("cota: %s %s", g, strings.Join(p.items, " · "))
+		lines = append(lines, lipgloss.NewStyle().Foreground(valColor).Background(colorSurface).Render(truncate(text, max(20, innerW))))
+	}
+	return lines
+}
+
+func statusBadge(s state.Status) string {
+	color := colorCream
+	switch s {
+	case state.StatusCompleted:
+		color = colorGreen
+	case state.StatusFailed:
+		color = colorRedBright
+	case state.StatusRunning, state.StatusWaiting:
+		color = colorAmber
+	}
+	return lipgloss.NewStyle().
+		Foreground(color).
+		Background(colorSurface).
+		Bold(s == state.StatusFailed || s == state.StatusCompleted).
+		Render(string(s))
+}
+
+func cardStyle(selected bool, width int) lipgloss.Style {
+	borderColor := colorBorder
+	if selected {
+		borderColor = colorRed
+	}
+	style := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(borderColor).
+		BorderBackground(colorInk).
+		Background(colorSurface).
+		Foreground(colorCream).
+		Padding(0, 1).
+		Width(width)
 	if selected {
 		style = style.BorderStyle(lipgloss.DoubleBorder())
 	}
 	return style
+}
+
+func padBodyLines(body string, targetLines int) string {
+	lines := strings.Split(body, "\n")
+	for len(lines) < targetLines {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) elapsed() time.Duration {
