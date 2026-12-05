@@ -59,3 +59,23 @@ func TestExecRunnerCancelsProcess(t *testing.T) {
 	io.Copy(io.Discard, stdout)
 	stdout.Close()
 }
+
+func TestExecRunnerKillsSubprocessGroup(t *testing.T) {
+	r := ExecRunner{Bin: "sh"}
+	ctx, cancel := context.WithCancel(context.Background())
+
+	// Filho inicia um sub-processo que mantém stdout herdado se não for morto.
+	stdout, wait, err := r.Start(ctx, []string{"-c", "sleep 5 & wait"}, t.TempDir())
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	cancel()
+	started := time.Now()
+	_, _, _ = wait()
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Fatalf("wait levou %s (possível processo órfão)", elapsed)
+	}
+	io.Copy(io.Discard, stdout)
+	stdout.Close()
+}

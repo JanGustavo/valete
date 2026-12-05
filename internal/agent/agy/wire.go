@@ -62,6 +62,7 @@ type wireStepUpdate struct {
 type wireToolInfo struct {
 	Name       string             `json:"name"`
 	Parameters wireToolParameters `json:"parameters"`
+	Output     string             `json:"output"`
 	Error      *wireToolError     `json:"error"`
 }
 

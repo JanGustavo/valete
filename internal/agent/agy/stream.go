@@ -87,6 +87,8 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	terminal := false
 	var pending *wireResult
 	var deniedCommands []string
+	var silentCommands []string
+	var activeCommand string
 
 	ensureInit := func() bool {
 		if initSent {
@@ -131,10 +133,23 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 			if step.ConversationID != "" {
 				sessionID = step.ConversationID
 			}
-			if step.State == "ERROR" && step.ToolInfo != nil && step.ToolInfo.Error != nil &&
-				isPermissionToolError(step.ToolInfo.Error.Message) {
-				if command := strings.TrimSpace(step.ToolInfo.Parameters.CommandLine); command != "" {
-					deniedCommands = appendUnique(deniedCommands, command)
+			if step.ToolInfo != nil {
+				cmdLine := strings.TrimSpace(step.ToolInfo.Parameters.CommandLine)
+				switch step.State {
+				case "ACTIVE":
+					if cmdLine != "" {
+						activeCommand = cmdLine
+					}
+				case "DONE":
+					activeCommand = ""
+					if cmdLine != "" && step.ToolInfo.Error == nil && strings.TrimSpace(step.ToolInfo.Output) == "" {
+						silentCommands = appendUnique(silentCommands, cmdLine)
+					}
+				case "ERROR":
+					activeCommand = ""
+					if cmdLine != "" && step.ToolInfo.Error != nil && isPermissionToolError(step.ToolInfo.Error.Message) {
+						deniedCommands = appendUnique(deniedCommands, cmdLine)
+					}
 				}
 			}
 			if step.StepType == "agent_response" && step.TextDelta != "" {
@@ -193,7 +208,13 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	log.finish(exitCode, stderr)
 
 	if pending != nil {
-		a.emitResult(ctx, ch, sessionID, pending, stderr, deniedCommands)
+		if len(deniedCommands) == 0 {
+			deniedCommands = silentCommands
+			if len(deniedCommands) == 0 && activeCommand != "" {
+				deniedCommands = []string{activeCommand}
+			}
+		}
+		a.emitResult(ctx, ch, sessionID, req.SessionID, sawInit, pending, exitCode, stderr, deniedCommands)
 		return
 	}
 
@@ -243,13 +264,21 @@ func emit(ctx context.Context, ch chan<- agent.Event, ev agent.Event) bool {
 }
 
 // emitResult emite o único evento terminal do turno.
-func (a *Agent) emitResult(ctx context.Context, ch chan<- agent.Event, sessionID string, res *wireResult, stderr string, deniedCommands []string) {
+func (a *Agent) emitResult(ctx context.Context, ch chan<- agent.Event, sessionID, reqSessionID string, sawInit bool, res *wireResult, exitCode int, stderr string, deniedCommands []string) {
 	if err := a.permissionDeniedError(res, stderr, deniedCommands); err != nil {
 		emit(ctx, ch, agent.Event{Kind: agent.EventError, SessionID: sessionID, Err: err})
 		return
 	}
 
 	if isSuccess(res) {
+		if exitCode != 0 {
+			emit(ctx, ch, agent.Event{
+				Kind:      agent.EventError,
+				SessionID: sessionID,
+				Err:       exitError(reqSessionID, sawInit, exitCode, stderr),
+			})
+			return
+		}
 		emit(ctx, ch, agent.Event{
 			Kind:      agent.EventResult,
 			SessionID: sessionID,

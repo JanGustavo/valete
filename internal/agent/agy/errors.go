@@ -83,24 +83,54 @@ func (e *PermissionDeniedError) AllowSuggestions() []string {
 	return out
 }
 
-// splitCommand divide comandos encadeados em segmentos simples.
+// splitCommand divide comandos encadeados (&&, ||, ;, |) em segmentos
+// simples, preservando redirecionamentos de descritor como 2>&1 ou &>.
 func splitCommand(command string) []string {
-	raw := strings.FieldsFunc(command, func(r rune) bool {
-		switch r {
-		case '&', '|', ';':
-			return true
-		default:
-			return false
-		}
-	})
+	var parts []string
+	var cur strings.Builder
 
-	out := make([]string, 0, len(raw))
-	for _, segment := range raw {
+	for i := 0; i < len(command); i++ {
+		ch := command[i]
+		switch ch {
+		case ';', '|':
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if ch == '|' && i+1 < len(command) && command[i+1] == '|' {
+				i++
+			}
+		case '&':
+			if isRedirectAmpersand(command, i) {
+				cur.WriteByte(ch)
+				continue
+			}
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if i+1 < len(command) && command[i+1] == '&' {
+				i++
+			}
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	parts = append(parts, cur.String())
+
+	out := make([]string, 0, len(parts))
+	for _, segment := range parts {
 		if normalized := strings.Join(strings.Fields(segment), " "); normalized != "" {
 			out = append(out, normalized)
 		}
 	}
 	return out
+}
+
+func isRedirectAmpersand(cmd string, i int) bool {
+	if i > 0 && (cmd[i-1] == '>' || cmd[i-1] == '<') {
+		return true
+	}
+	if i+1 < len(cmd) && cmd[i+1] == '>' {
+		return true
+	}
+	return false
 }
 
 // coveredByRules informa se o prefixo do segmento casa com alguma regra.
@@ -226,7 +256,7 @@ func (a *Agent) permissionDeniedError(res *wireResult, stderr string, commands [
 	if len(commands) == 0 {
 		commands = nil
 	}
-	if len(actions) > 0 || len(commands) > 0 {
+	if len(actions) > 0 || (len(commands) > 0 && strings.TrimSpace(res.Response) == "") {
 		return &PermissionDeniedError{
 			Actions:  actions,
 			Commands: commands,
@@ -235,7 +265,7 @@ func (a *Agent) permissionDeniedError(res *wireResult, stderr string, commands [
 		}
 	}
 	if strings.TrimSpace(res.Response) == "" && strings.Contains(stderr, "headless mode cannot prompt") {
-		return &PermissionDeniedError{Rules: a.allowRules, Stderr: stderr}
+		return &PermissionDeniedError{Commands: commands, Rules: a.allowRules, Stderr: stderr}
 	}
 	return nil
 }

@@ -35,6 +35,7 @@ func (r ExecRunner) Start(ctx context.Context, args []string, workDir string) (i
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = workDir
+	configureProcessGroup(cmd)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

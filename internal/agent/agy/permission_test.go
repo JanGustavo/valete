@@ -314,3 +314,35 @@ func TestPermissionDeniedIgnoresNonPermissionToolErrors(t *testing.T) {
 		t.Fatalf("Commands = %#v, quer apenas [go mod tidy]", denied.Commands)
 	}
 }
+
+func TestPermissionDeniedFromDoneWithoutOutputRealLogShape(t *testing.T) {
+	a := &Agent{
+		runner:     streamRunner(t, "denied_done_no_output.ndjson"),
+		allowRules: DefaultAllowRules(),
+	}
+
+	ch, err := a.Send(context.Background(), agent.Request{Prompt: "validar"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	last := lastEvent(t, collect(t, ch))
+
+	var denied *PermissionDeniedError
+	if !errors.As(last.Err, &denied) {
+		t.Fatalf("erro %T não é *PermissionDeniedError: %v", last.Err, last.Err)
+	}
+	if len(denied.Commands) != 1 || !strings.Contains(denied.Commands[0], "rm -f hello") {
+		t.Fatalf("Commands = %#v, quer comando com rm -f hello", denied.Commands)
+	}
+	got := denied.AllowSuggestions()
+	if len(got) != 1 || got[0] != "rm -f hello" {
+		t.Fatalf("AllowSuggestions = %#v, quer [rm -f hello]", got)
+	}
+}
+
+func TestSplitCommandPreservesRedirects(t *testing.T) {
+	got := splitCommand("go test ./... 2>&1 && go vet ./...")
+	if len(got) != 2 || got[0] != "go test ./... 2>&1" || got[1] != "go vet ./..." {
+		t.Fatalf("splitCommand = %#v", got)
+	}
+}
