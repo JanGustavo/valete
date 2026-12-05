@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"text/tabwriter"
 
@@ -10,7 +11,9 @@ import (
 )
 
 func newStatusCmd(dir string) *cobra.Command {
-	return &cobra.Command{
+	var asJSON bool
+
+	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Lista as tarefas e seus estados",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -20,6 +23,14 @@ func newStatusCmd(dir string) *cobra.Command {
 			}
 
 			out := cmd.OutOrStdout()
+			if asJSON {
+				if tasks == nil {
+					tasks = []state.Task{}
+				}
+				enc := json.NewEncoder(out)
+				enc.SetIndent("", "  ")
+				return enc.Encode(tasks)
+			}
 			if len(tasks) == 0 {
 				fmt.Fprintln(out, "nenhuma tarefa registrada")
 				return nil
@@ -33,4 +44,6 @@ func newStatusCmd(dir string) *cobra.Command {
 			return w.Flush()
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "saída em JSON")
+	return cmd
 }
