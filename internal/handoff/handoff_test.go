@@ -157,3 +157,39 @@ func TestInvalidTaskID(t *testing.T) {
 		}
 	}
 }
+
+func TestReadReportResilientFormats(t *testing.T) {
+	root := t.TempDir()
+	writeReport(t, root, "t1", "```markdown\n---\nstatus: \"failed\"\n---\n\n* primeiro\n1. segundo\n2) terceiro\n```\n")
+
+	report, err := New(root).ReadReport(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("ReadReport: %v", err)
+	}
+	if report.Status != StatusFailed {
+		t.Fatalf("status = %q, quer %q", report.Status, StatusFailed)
+	}
+	want := []string{"primeiro", "segundo", "terceiro"}
+	if !reflect.DeepEqual(report.Problems, want) {
+		t.Fatalf("problems = %#v, quer %#v", report.Problems, want)
+	}
+}
+
+func TestReadBriefAndRawReport(t *testing.T) {
+	root := t.TempDir()
+	h := New(root)
+	if err := h.WriteBrief(context.Background(), "t1", "meu brief"); err != nil {
+		t.Fatalf("WriteBrief: %v", err)
+	}
+	raw := "---\nstatus: passed\n---\n"
+	writeReport(t, root, "t1", raw)
+
+	gotBrief, err := h.ReadBrief(context.Background(), "t1")
+	if err != nil || gotBrief != "meu brief" {
+		t.Fatalf("ReadBrief = %q, err=%v", gotBrief, err)
+	}
+	gotReport, err := h.ReadRawReport(context.Background(), "t1")
+	if err != nil || gotReport != raw {
+		t.Fatalf("ReadRawReport = %q, err=%v", gotReport, err)
+	}
+}

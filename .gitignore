@@ -1,0 +1,13 @@
+# Binário compilado
+/valete
+
+# Estado e artefatos locais de execução
+.valete/tasks/
+.valete/logs/
+.valete/state.json
+.valete/worktrees/
+
+# Arquivos temporários e cobertura
+*.out
+*.prof
+coverage.html

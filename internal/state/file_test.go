@@ -21,6 +21,12 @@ func sampleTasks() []Task {
 			Attempts:   1,
 			DevSession: "dev-1",
 			QASession:  "qa-1",
+			WorkDir:    "/tmp/proj",
+			DevAgent:   "agy",
+			QAAgent:    "agy",
+			DevModel:   "gemini-4-hydrogen-low",
+			QAModel:    "claude-sonnet-5-5-low",
+			LastError:  "falha anterior",
 			UpdatedAt:  at,
 		},
 		{

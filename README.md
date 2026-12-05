@@ -13,14 +13,18 @@ Quem fala com o modelo é um *adapter* de `internal/agent`.
 ## Build
 
 ```sh
+make build
+# ou:
 go build -o valete ./cmd/valete
 ```
 
 ## Fluxo de uma tarefa
 
 1. O Dev implementa e responde em texto.
-2. O Valete grava `.valete/tasks/<id>/brief.md`.
-3. O QA lê o brief e grava `.valete/tasks/<id>/report.md`:
+2. O Valete grava `.valete/tasks/<id>/brief.md` (incluindo resumo do Dev,
+   problemas anteriores sendo corrigidos e snapshot `git status`/`git diff`).
+3. O QA lê o brief, inspeciona os arquivos/testes e grava
+   `.valete/tasks/<id>/report.md`:
 
    ```md
    ---
@@ -40,33 +44,70 @@ go build -o valete ./cmd/valete
 
 4. `passed` conclui a tarefa; `failed` devolve os problemas ao Dev na próxima
    tentativa. Ao esgotar `--max-attempts`, a tarefa termina em `FAILED` e pede
-   intervenção humana.
+   intervenção humana (podendo ser retomada com `valete resume`).
 
 Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 
-## Fase 1 — agentes fake
-
-Sem custo e sem tocar no `agy`, os dois papéis usam `fake` (padrão):
+## Comandos
 
 ```sh
-valete run --goal "criar parser"
-valete run --goal "criar parser" --tui   # painel interativo
-valete status                            # lista as tarefas
+valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard e git
+valete models                         # lista modelos do agy com grupo e cota atual
+valete run --goal "criar parser"      # executa com agentes fake (padrão)
+valete run --goal "criar parser" --tui --copy
+valete resume [task-id]               # retoma tarefa interrompida ou falhada
+valete status [--json]                # lista tarefas e estados
+valete logs [--last] [--tail 50]      # lista ou exibe logs em .valete/logs
+valete version [--json]               # exibe versão, commit e data de build
 ```
 
-No painel: `←/→` ou `tab` troca a carta, `enter` expande os detalhes
-(modelo, esforço, cota, tokens, tentativas e últimos eventos), `q`/`esc` sai.
+### Painel interativo (`--tui`)
+
+- `←/→` ou `tab` (e `h/l`): troca a carta (Dev ♥ / QA ♠)
+- `enter`: expande/recolhe detalhes (modelo, esforço, cota, tokens + cache, tentativas e notas)
+- `y`: copia o último erro ou a última saída completa da carta selecionada
+- `Y`: copia o conteúdo integral de `report.md` da tarefa atual
+- `q` / `esc` / `ctrl+c`: encerra o painel e cancela a execução pendente
+
+O clipboard tenta **OSC 52** primeiro (com suporte a `tmux`) e usa `wl-copy`,
+`xclip`, `xsel` ou `pbcopy` como fallback. Defina `VALETE_CLIPBOARD=native` para
+priorizar a ferramenta nativa do sistema (útil no Wayland/COSMIC caso o terminal
+não interprete OSC 52).
+
+## Configuração (`.valete/config.json`)
+
+Você pode fixar modelos, esforços, timeouts, permissões e presets por projeto em
+`.valete/config.json`:
+
+```json
+{
+  "default_preset": "economico",
+  "quota_warn_pct": 15,
+  "dev": {
+    "agent": "agy",
+    "model": "gemini-4-hydrogen-medium",
+    "allow": ["go test"]
+  },
+  "qa": {
+    "agent": "agy",
+    "model": "claude-sonnet-5-5-low",
+    "fallback_model": "gemini-4-hydrogen-low"
+  },
+  "presets": {
+    "economico": {
+      "dev": { "model": "gemini-4-hydrogen-low", "timeout": "10m" },
+      "qa": { "model": "gemini-4-carbon-low" }
+    }
+  }
+}
+```
+
+Precedência: flags da linha de comando > `--preset` > configuração do papel >
+defaults seguros.
 
 ## Fase 2 — Antigravity (`agy`)
 
-Pré-requisitos:
-
-```sh
-agy models    # lista "<id>  <nome>"; o esforço faz parte do ID
-agy usage     # cota por grupo (weekly e 5h), sem gastar cota
-```
-
-Exemplo com os dois papéis no agy:
+Exemplo com os dois papéis no `agy`:
 
 ```sh
 valete run \
@@ -77,48 +118,57 @@ valete run \
   --goal "implementar o parser e os testes"
 ```
 
-Flags de `run`:
+Flags principais de `run` (e `resume`):
 
 | Flag | Padrão | Descrição |
 | --- | --- | --- |
-| `--goal` | — | objetivo da tarefa (obrigatório) |
+| `--goal` | — | objetivo da tarefa (obrigatório em `run`) |
 | `--dev` / `--qa` | `fake` | agente de cada papel: `fake` ou `agy` |
-| `--dev-model` / `--qa-model` | — | ID do modelo do agy (obrigatório quando o papel usa `agy`) |
+| `--dev-model` / `--qa-model` | — | ID do modelo do `agy` (validado contra `agy models`) |
+| `--dev-effort` / `--qa-effort` | — | esforço (`low\|medium\|high\|xhigh\|max`) |
+| `--preset` / `--config` | — | seleciona preset ou caminho de `config.json` |
 | `--workdir` | diretório atual | onde os agentes executam e onde ficam `brief.md`/`report.md` |
 | `--max-attempts` | `3` | tentativas antes de parar e pedir humano |
+| `--timeout` | `30m` | timeout da tarefa inteira |
 | `--tui` | `false` | painel interativo |
+| `--json` | `false` | eventos e resumo em NDJSON |
+| `--copy` | `false` | copia o resultado final para o clipboard |
+| `--allow` | — | libera comando literal adicional no modo headless (repetível) |
+| `--skip-permissions` | `false` | opt-in inseguro para `--dangerously-skip-permissions` |
+| `--skip-model-check` | `false` | pula validação de modelo contra `agy models` |
 
-O `state.json` (lista de tarefas do `valete status`) continua no diretório de
-onde o comando foi executado; os arquivos de handoff e o `cwd` do `agy` seguem
-o `--workdir`.
+### Códigos de saída
 
-### Aviso de cota
+- `0`: tarefa concluída (`COMPLETED`) ou comando de consulta bem-sucedido
+- `1`: tarefa terminou em `FAILED` ou erro interno de execução
+- `2`: erro de uso, flag inválida ou `.valete/config.json` inválido
+- `3`: agente indisponível (binário ausente, permissão headless negada, `doctor` reprovado)
+- `130`: execução interrompida (`SIGINT` / cancelamento)
 
-Cada turno do `agy` consome cota do grupo do modelo escolhido. Dentro de um
-grupo, os modelos compartilham um limite **semanal** e um limite de **5
-horas**; modelos mais caros consomem mais rápido. O painel `--tui` mostra o
-saldo por grupo, e `agy usage` consulta a cota sem gastá-la. Tarefas longas ou
-`--max-attempts` alto podem esgotar a janela de 5 horas.
+### Aviso de cota e permissões
 
-### Aviso de permissões
+Cada turno do `agy` consome cota do grupo do modelo escolhido (`Gemini Models`
+ou `Claude and GPT models`). O Valete avisa quando a janela de 5h ou semanal
+atinge `<= quota_warn_pct` e aplica `fallback_model` se estiver em `0%`.
 
-No modo `-p` o `agy` opera com `permission_mode` `always-proceed`: ele pode
-executar comandos e escrever arquivos sem pedir confirmação. O Valete liga
-`--sandbox` e `--mode accept-edits` por padrão e **nunca** usa
-`--dangerously-skip-permissions`. Ainda assim:
+No modo `-p`, o Valete liga `--sandbox` e `--mode accept-edits` por padrão e
+**nunca** usa `--dangerously-skip-permissions` sem `--skip-permissions`.
 
-- rode em um projeto versionado (`git`) e revise o diff antes de commitar;
-- prefira um `--workdir` dedicado, não o seu home;
-- trate o `brief.md`/`report.md` como entrada não confiável para automações
-  externas.
+## Documentação adicional
+
+- [docs/INVESTIGACAO.md](docs/INVESTIGACAO.md): revisão técnica (fluxo, modelos, Copilot CLI, usabilidade)
+- [docs/FASE3.md](docs/FASE3.md): guia de contrato para o adapter Claude Code
+- [docs/adr/](docs/adr/): decisões arquiteturais registradas
 
 ## Testes
 
 ```sh
-go vet ./... && go test -race ./...
+make check
+# equivalente a:
+gofmt -l cmd internal && go vet ./... && go test -race ./...
 ```
 
-Nenhum teste executa o `agy` real: o adapter usa um `Runner` injetável e as
+Nenhum teste executa o `agy` real: os adapters usam `Runner` injetável e as
 fixtures de `internal/agent/agy/testdata/`. A suíte de conformidade contra o
 `agy` real fica desligada por padrão porque gasta cota:
 
