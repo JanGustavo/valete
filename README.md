@@ -22,7 +22,9 @@ go build -o valete ./cmd/valete
 
 1. O Dev implementa e responde em texto.
 2. O Valete grava `.valete/tasks/<id>/brief.md` (incluindo resumo do Dev,
-   problemas anteriores sendo corrigidos e snapshot `git status`/`git diff`).
+   problemas anteriores sendo corrigidos e snapshot `git status`/`git diff`,
+   excluindo arquivos sensíveis como `.env*`/`*.pem`/`*.key` e limitado a 20 KB;
+   use `--no-diff` para desativar).
 3. O QA lê o brief, inspeciona os arquivos/testes e grava
    `.valete/tasks/<id>/report.md`:
 
@@ -134,6 +136,7 @@ Flags principais de `run` (e `resume`):
 | `--json` | `false` | eventos e resumo em NDJSON |
 | `--copy` | `false` | copia o resultado final para o clipboard |
 | `--allow` | — | libera comando literal adicional no modo headless (repetível) |
+| `--no-diff` | `false` | não inclui o snapshot `git status`/`git diff` no `brief.md` |
 | `--skip-permissions` | `false` | opt-in inseguro para `--dangerously-skip-permissions` |
 | `--skip-model-check` | `false` | pula validação de modelo contra `agy models` |
 
@@ -153,6 +156,19 @@ atinge `<= quota_warn_pct` e aplica `fallback_model` se estiver em `0%`.
 
 No modo `-p`, o Valete liga `--sandbox` e `--mode accept-edits` por padrão e
 **nunca** usa `--dangerously-skip-permissions` sem `--skip-permissions`.
+
+Por padrão, o adapter `agy` libera apenas comandos locais seguros:
+`go build`, `go test`, `go vet`, `go run`, `go fmt`, `gofmt`, `go version`,
+`go env`, `go list`, `go mod init`, `mkdir`, `pwd`, `ls`, `cat`, `find`,
+`git status` e `git diff`.
+
+- Comandos que acessam rede (`go get`, `go mod tidy`, `go install`) ficam
+  bloqueados por padrão; libere-os explicitamente via `--allow "<comando>"`
+  (inclusive em `valete resume <task-id> --allow "<comando>"`) ou no
+  `.valete/config.json`.
+- **Atenção:** passar `--allow "go"` libera o toolchain Go inteiro, incluindo
+  comandos de rede (`go get`, `go mod tidy`, `go install`). Prefira regras
+  específicas como `--allow "go mod tidy"`.
 
 ## Documentação adicional
 

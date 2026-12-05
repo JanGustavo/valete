@@ -51,5 +51,6 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringVar(&opts.logDir, "log-dir", "", "diretório dos logs por turno (padrão: <workdir>/.valete/logs)")
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, `libera um comando literal no modo headless (repetível; ex.: --allow "go test")`)
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
+	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
 	return cmd
 }

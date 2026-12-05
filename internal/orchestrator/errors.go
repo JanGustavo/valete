@@ -20,6 +20,13 @@ type conversationNotFoundError interface {
 	ConversationNotFound() bool
 }
 
+// permissionDeniedError é implementada por adapters que sabem qual comando
+// foi negado e quais regras --allow sugerir.
+type permissionDeniedError interface {
+	PermissionDenied() bool
+	AllowSuggestions() []string
+}
+
 func isPermanentError(err error) bool {
 	var p permanentError
 	return errors.As(err, &p) && p.Permanent()
@@ -50,6 +57,25 @@ func (o *Orchestrator) missingReportError(taskID string, cause error) error {
 	return err
 }
 
+// withResumeHint acrescenta ao erro final como retomar a tarefa sem perder o
+// trabalho já feito; em falhas de permissão, inclui os --allow sugeridos.
+func (o *Orchestrator) withResumeHint(taskID string, cause error) error {
+	hint := fmt.Sprintf("para retomar sem perder o trabalho do Dev: valete resume %s", taskID)
+
+	var denied permissionDeniedError
+	if errors.As(cause, &denied) && denied.PermissionDenied() {
+		suggestions := denied.AllowSuggestions()
+		if len(suggestions) == 0 {
+			hint += ` --allow "<cmd>"`
+		}
+		for _, suggestion := range suggestions {
+			hint += fmt.Sprintf(" --allow %q", suggestion)
+		}
+	}
+
+	return fmt.Errorf("%w; %s", cause, hint)
+}
+
 // interruptError descreve a parada da tarefa, distinguindo timeout de
 // cancelamento para que a causa fique visível no evento final.
 func interruptError(err error) error {
@@ -60,6 +86,9 @@ func interruptError(err error) error {
 }
 
 func (o *Orchestrator) conclude(ctx context.Context, ch chan<- Event, task *state.Task, status state.Status, cause error) {
+	if cause != nil {
+		cause = o.withResumeHint(task.ID, cause)
+	}
 	task.Status = status
 	if cause != nil {
 		task.LastError = cause.Error()

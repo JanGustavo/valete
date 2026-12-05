@@ -33,6 +33,14 @@ type permanentError interface {
 type conversationNotFoundError interface {
     ConversationNotFound() bool
 }
+
+// Erro indicando permissão negada em modo não interativo; permite ao
+// Orchestrator sugerir `valete resume <task-id> --allow "<cmd>"` sem depender
+// do pacote concreto do adapter.
+type permissionDeniedError interface {
+    PermissionDenied() bool
+    AllowSuggestions() []string
+}
 ```
 
 **Recomendação para o adapter `claude`:**

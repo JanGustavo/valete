@@ -42,6 +42,7 @@ type execOptions struct {
 	qaEffort       string
 	allow          []string
 	skipPerms      bool
+	noDiff         bool
 }
 
 func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error {
@@ -120,6 +121,10 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	}
 
 	h := handoff.New(opts.workDir)
+	var diffSnapshot func(context.Context) string
+	if !opts.noDiff {
+		diffSnapshot = orchestrator.GitDiffSnapshot(opts.workDir)
+	}
 	o := &orchestrator.Orchestrator{
 		Dev:          dev,
 		QA:           qa,
@@ -128,7 +133,7 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 		MaxAttempts:  opts.maxAttempts,
 		Timeout:      effectiveTimeout,
 		LogDir:       opts.logDir,
-		DiffSnapshot: orchestrator.GitDiffSnapshot(opts.workDir),
+		DiffSnapshot: diffSnapshot,
 		Meta: orchestrator.TaskMeta{
 			WorkDir:  opts.workDir,
 			DevAgent: devRole.name,
