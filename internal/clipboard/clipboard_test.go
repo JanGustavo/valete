@@ -202,3 +202,38 @@ func TestAvailableToolsDetection(t *testing.T) {
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestCopyLargePayloadSkipsOSC52AndFallsBackToNative(t *testing.T) {
+	var tty bytes.Buffer
+	runner := &mockRunner{available: map[string]bool{"wl-copy": true}}
+	c := New(Env{
+		GOOS:           "linux",
+		WaylandDisplay: "wayland-1",
+		TMUX:           "/tmp/tmux",
+		IsTTY:          true,
+		TTYWriter:      &tty,
+	}, runner)
+
+	large := strings.Repeat("x", maxOSC52Bytes+100)
+	method, err := c.Copy(context.Background(), large)
+	if err != nil {
+		t.Fatalf("Copy large: %v", err)
+	}
+	if method != "wl-copy" {
+		t.Fatalf("method = %q, quer wl-copy para payload acima do limite OSC 52", method)
+	}
+	if tty.Len() != 0 {
+		t.Fatalf("osc52 não deveria ser escrito acima de %d bytes", maxOSC52Bytes)
+	}
+}
+
+func TestCopyLargePayloadWithoutNativeReturnsUnavailable(t *testing.T) {
+	var tty bytes.Buffer
+	c := New(Env{GOOS: "linux", IsTTY: true, TTYWriter: &tty}, &mockRunner{})
+
+	large := strings.Repeat("x", maxOSC52Bytes+1)
+	_, err := c.Copy(context.Background(), large)
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("err = %v, quer ErrUnavailable", err)
+	}
+}

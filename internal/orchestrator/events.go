@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
@@ -41,6 +42,9 @@ func emit(ctx context.Context, ch chan<- Event, ev Event) {
 	}
 }
 
+var taskIDSeq atomic.Uint64
+
 func newTaskID() string {
-	return fmt.Sprintf("task-%d", time.Now().UTC().UnixNano())
+	seq := taskIDSeq.Add(1)
+	return fmt.Sprintf("task-%d-%d", time.Now().UTC().UnixNano(), seq)
 }

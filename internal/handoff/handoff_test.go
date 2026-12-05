@@ -193,3 +193,48 @@ func TestReadBriefAndRawReport(t *testing.T) {
 		t.Fatalf("ReadRawReport = %q, err=%v", gotReport, err)
 	}
 }
+
+func TestReadReportAdversarialCases(t *testing.T) {
+	for name, content := range map[string]string{
+		"vazio":           "",
+		"apenas_espacos":  "   \n\n  ",
+		"truncado":        "---\nstatus: passed\n",
+		"status_invalido": "---\nstatus: maybe\n---\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReport(t, root, "t1", content)
+			if _, err := New(root).ReadReport(context.Background(), "t1"); err == nil {
+				t.Fatalf("esperava erro para %s", name)
+			}
+		})
+	}
+
+	// BOM UTF-8 + cercas + prosa misturada com lista.
+	root := t.TempDir()
+	writeReport(t, root, "bom", "\xef\xbb\xbf```md\n---\nstatus: 'failed'\n---\n\nResumo do erro.\n\n  - erro com indentação\n---\nTexto após linha horizontal.\n```\n")
+	rep, err := New(root).ReadReport(context.Background(), "bom")
+	if err != nil {
+		t.Fatalf("ReadReport BOM: %v", err)
+	}
+	if rep.Status != StatusFailed || len(rep.Problems) != 1 || rep.Problems[0] != "erro com indentação" {
+		t.Fatalf("report inesperado: %+v", rep)
+	}
+}
+
+func TestHandoffHugeBriefAndUnicodePaths(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "espaços e açúcares", "projeto 🚀")
+	h := New(root)
+	huge := strings.Repeat("linha grande com unicode çãõ 🚀\n", 30000)
+
+	if err := h.WriteBrief(context.Background(), "t-unicode", huge); err != nil {
+		t.Fatalf("WriteBrief huge: %v", err)
+	}
+	got, err := h.ReadBrief(context.Background(), "t-unicode")
+	if err != nil {
+		t.Fatalf("ReadBrief huge: %v", err)
+	}
+	if got != huge {
+		t.Fatalf("ReadBrief len = %d, quer %d", len(got), len(huge))
+	}
+}

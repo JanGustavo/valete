@@ -360,3 +360,36 @@ func TestUsageAccumulatesAndShowsCacheRead(t *testing.T) {
 		t.Fatalf("View sem uso acumulado e cache:\n%s", view)
 	}
 }
+
+func TestCopyEmptyCardAndNoSessionShowToast(t *testing.T) {
+	cp := &fakeCopier{err: errors.New("sem clipboard")}
+	m := NewModel(Config{
+		DevName:   "dev",
+		QAName:    "qa",
+		Goal:      "vazio",
+		Events:    make(chan orchestrator.Event),
+		Clipboard: cp,
+	})
+
+	// y em carta vazia não chama Copier e avisa no rodapé.
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "nada para copiar") {
+		t.Fatalf("View sem aviso de carta vazia:\n%s", m.View())
+	}
+
+	// Y sem sessão/taskID avisa no rodapé.
+	m, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "report ainda indisponível") {
+		t.Fatalf("View sem aviso de report indisponível:\n%s", m.View())
+	}
+
+	// Erro do Copier aparece no toast sem quebrar a TUI.
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "algo"}})
+	m, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = update(t, m, cmd())
+	if !strings.Contains(m.View(), "erro ao copiar carta: sem clipboard") {
+		t.Fatalf("View sem toast de erro:\n%s", m.View())
+	}
+}

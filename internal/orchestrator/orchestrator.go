@@ -90,7 +90,7 @@ func (o *Orchestrator) Resume(ctx context.Context, taskID string) (<-chan Event,
 		problems = reportFeedback(report)
 	}
 	prevErr := task.LastError
-	if len(problems) > 0 {
+	if len(problems) > 0 && strings.Contains(prevErr, "QA reprovou") {
 		prevErr = ""
 	}
 	task.Status = state.StatusRunning

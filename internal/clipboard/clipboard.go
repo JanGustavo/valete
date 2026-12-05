@@ -18,6 +18,10 @@ import (
 // ErrUnavailable indica que nenhum mecanismo de clipboard está disponível.
 var ErrUnavailable = errors.New("clipboard: nenhum mecanismo disponível")
 
+// maxOSC52Bytes limita o payload enviado via OSC 52 (~74 KB bruto -> 100 KB base64)
+// para evitar descarte silencioso por terminais com buffer limitado.
+const maxOSC52Bytes = 74 * 1024
+
 // Env descreve o ambiente de terminal e sessão gráfica.
 type Env struct {
 	GOOS           string
@@ -111,6 +115,10 @@ func (c *Copier) Copy(ctx context.Context, text string) (string, error) {
 	var errs []string
 	tryOSC := func() (string, bool) {
 		if !c.env.IsTTY || c.env.TTYWriter == nil {
+			return "", false
+		}
+		if len(text) > maxOSC52Bytes {
+			errs = append(errs, fmt.Sprintf("osc52: payload de %d bytes excede limite de %d bytes", len(text), maxOSC52Bytes))
 			return "", false
 		}
 		if err := writeOSC52(c.env.TTYWriter, text, c.env.TMUX != ""); err != nil {

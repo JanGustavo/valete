@@ -41,11 +41,19 @@ func (s *FileStore) List(ctx context.Context) ([]Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, err := s.read()
+	var tasks []Task
+	err := s.withFileLock(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
+		}
+		tasks = append([]Task(nil), data.Tasks...)
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	return append([]Task(nil), data.Tasks...), nil
+	return tasks, nil
 }
 
 // Get implementa Store.
@@ -57,16 +65,24 @@ func (s *FileStore) Get(ctx context.Context, id string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, err := s.read()
+	var found Task
+	err := s.withFileLock(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
+		}
+		for _, task := range data.Tasks {
+			if task.ID == id {
+				found = task
+				return nil
+			}
+		}
+		return fmt.Errorf("state: obter %q: %w", id, ErrNotFound)
+	})
 	if err != nil {
 		return Task{}, err
 	}
-	for _, task := range data.Tasks {
-		if task.ID == id {
-			return task, nil
-		}
-	}
-	return Task{}, fmt.Errorf("state: obter %q: %w", id, ErrNotFound)
+	return found, nil
 }
 
 // Save implementa Store.
@@ -81,23 +97,25 @@ func (s *FileStore) Save(ctx context.Context, task Task) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	data, err := s.read()
-	if err != nil {
-		return err
-	}
-
-	replaced := false
-	for i := range data.Tasks {
-		if data.Tasks[i].ID == task.ID {
-			data.Tasks[i] = task
-			replaced = true
-			break
+	return s.withFileLock(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
 		}
-	}
-	if !replaced {
-		data.Tasks = append(data.Tasks, task)
-	}
-	return s.write(data)
+
+		replaced := false
+		for i := range data.Tasks {
+			if data.Tasks[i].ID == task.ID {
+				data.Tasks[i] = task
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			data.Tasks = append(data.Tasks, task)
+		}
+		return s.write(data)
+	})
 }
 
 // read devolve o estado gravado; arquivo ausente equivale a estado vazio.

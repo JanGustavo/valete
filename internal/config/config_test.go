@@ -116,3 +116,38 @@ func TestLoadRejectsInvalidTimeoutAndQuotaPct(t *testing.T) {
 		t.Fatal("erro esperado para quota_warn_pct > 100")
 	}
 }
+
+func TestLoadRejectsUnknownFieldsAndInvalidJSON(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "config.json")
+
+	if err := os.WriteFile(bad, []byte(`{"dev_model":"typo"}`), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, _, err := Load(bad); err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("err = %v, quer unknown field", err)
+	}
+
+	if err := os.WriteFile(bad, []byte(`{invalido`), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, _, err := Load(bad); err == nil {
+		t.Fatal("erro esperado para JSON inválido")
+	}
+}
+
+func TestLoadUnreadableFileErrors(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignora permissão 0000")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "secret.json")
+	if err := os.WriteFile(p, []byte(`{}`), 0o000); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	defer func() { _ = os.Chmod(p, 0o644) }()
+
+	if _, _, err := Load(p); err == nil {
+		t.Fatal("erro esperado para arquivo sem permissão de leitura")
+	}
+}
