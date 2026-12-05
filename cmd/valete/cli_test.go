@@ -283,3 +283,27 @@ func TestVersionFlagAndCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpOutputHasExamplesAndCleanFlags(t *testing.T) {
+	out, _, err := execute(t, t.TempDir(), "--help")
+	if err != nil {
+		t.Fatalf("--help: %v", err)
+	}
+	for _, want := range []string{"brief.md", "report.md", "Exemplos:", "valete doctor", "Códigos de saída:"} {
+		// Cobra imprime "Examples:" em inglês.
+		if want == "Exemplos:" {
+			want = "Examples:"
+		}
+		if !strings.Contains(out, want) {
+			t.Fatalf("--help sem %q:\n%s", want, out)
+		}
+	}
+
+	runHelp, _, err := execute(t, t.TempDir(), "run", "--help")
+	if err != nil {
+		t.Fatalf("run --help: %v", err)
+	}
+	if strings.Contains(runHelp, "--skip-model-check agy models") {
+		t.Fatalf("placeholder inválido no run --help:\n%s", runHelp)
+	}
+}

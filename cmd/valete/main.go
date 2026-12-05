@@ -84,8 +84,21 @@ func newRootCmd(dir string) *cobra.Command {
 
 func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
 	root := &cobra.Command{
-		Use:           "valete",
-		Short:         "Orquestra agentes dev e QA por troca de tarefas",
+		Use:   "valete",
+		Short: "Orquestra agentes dev e QA por troca de tarefas",
+		Long: `Valete orquestra dois agentes de IA — Dev (♥) e QA (♠) — em ciclos de validação:
+1. O Dev implementa a tarefa e o Valete grava .valete/tasks/<id>/brief.md.
+2. O QA valida arquivos, build/testes e grava .valete/tasks/<id>/report.md.
+3. Em caso de reprovação (status: failed), os problemas voltam ao Dev até aprovar
+   ou esgotar --max-attempts.
+
+Configuração opcional por projeto em .valete/config.json (papéis, presets, cota e --allow).
+Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.`,
+		Example: `  valete doctor
+  valete models
+  valete run --goal "criar parser" --tui
+  valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-low --tui --goal "implementar API"
+  valete resume --allow "go mod tidy"`,
 		Version:       versionLine(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -99,5 +112,15 @@ func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
 		newLogsCmd(dir),
 		newVersionCmd(),
 	)
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	for _, sub := range root.Commands() {
+		switch sub.Name() {
+		case "help":
+			sub.Short = "Exibe ajuda sobre qualquer comando"
+		case "completion":
+			sub.Short = "Gera script de autocompletar para o shell"
+		}
+	}
 	return root
 }

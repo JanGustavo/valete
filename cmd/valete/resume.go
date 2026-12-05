@@ -19,7 +19,11 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "resume [task-id]",
 		Short: "Retoma uma tarefa interrompida ou que falhou",
-		Args:  cobra.MaximumNArgs(1),
+		Long:  "Retoma a tarefa informada (ou a mais recente não concluída) preservando sessões Dev/QA e problemas do último report.md.",
+		Example: `  valete resume
+  valete resume task-123 --allow "go mod tidy"
+  valete resume task-123 --tui --max-attempts 2`,
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store := state.NewFileStore(dir)
 			var task state.Task

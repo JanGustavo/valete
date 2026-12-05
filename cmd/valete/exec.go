@@ -163,7 +163,7 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	}
 
 	if opts.useTUI {
-		return runWithTUI(runCtx, cancel, dev, qa, opts.goal, opts.resumeTaskID, h, events, deps, opts.copyResult, errOut)
+		return runWithTUI(runCtx, cancel, dev, qa, opts.cmdName, opts.goal, opts.resumeTaskID, h, events, deps, opts.copyResult, out, errOut)
 	}
 	return streamEvents(ctx, out, errOut, events, opts, h, deps)
 }
@@ -172,12 +172,12 @@ func runWithTUI(
 	ctx context.Context,
 	cancel context.CancelFunc,
 	dev, qa agent.Agent,
-	goal, taskID string,
+	cmdName, goal, taskID string,
 	h *handoff.Handoff,
 	events <-chan orchestrator.Event,
 	deps cliDeps,
 	copyResult bool,
-	errOut io.Writer,
+	out, errOut io.Writer,
 ) error {
 	devInfo, err := dev.Info(ctx)
 	if err != nil {
@@ -188,7 +188,7 @@ func runWithTUI(
 		fmt.Fprintf(errOut, "aviso: consultar info do qa: %v\n", err)
 	}
 
-	runErr := tui.Run(ctx, tui.Config{
+	res, runErr := tui.Run(ctx, tui.Config{
 		DevName:      dev.Name(),
 		QAName:       qa.Name(),
 		DevInfo:      devInfo,
@@ -203,11 +203,17 @@ func runWithTUI(
 	for range events {
 	}
 
+	if res.TaskID != "" {
+		taskID = res.TaskID
+	}
 	if copyResult && taskID != "" {
 		copyFinalOutput(ctx, h, taskID, "", runErr, deps.newCopier(), errOut)
 	}
 	if runErr != nil {
-		return fmt.Errorf("run: %w", runErr)
+		return fmt.Errorf("%s: %w", cmdName, runErr)
+	}
+	if taskID != "" && res.Status != "" {
+		fmt.Fprintf(out, "tarefa %s: %s\n", taskID, res.Status)
 	}
 	return nil
 }

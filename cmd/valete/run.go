@@ -24,6 +24,11 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run",
 		Short: "Executa uma tarefa com os agentes",
+		Long:  "Inicia o ciclo Dev ↔ QA para um objetivo (--goal), gravando estado em .valete/state.json e handoffs em <workdir>/.valete/tasks/<id>/.",
+		Example: `  valete run --goal "criar parser"
+  valete run --goal "criar parser" --tui --copy
+  valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-medium --workdir /tmp/proj --goal "criar hello.go"
+  valete run --preset economico --allow "go mod tidy" --goal "atualizar módulos"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(opts.goal) == "" {
 				return withExitCode(exitUsage, fmt.Errorf("run: --goal é obrigatório"))

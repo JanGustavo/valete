@@ -66,7 +66,8 @@ valete version [--json]               # exibe versão, commit e data de build
 ### Painel interativo (`--tui`)
 
 - `←/→` ou `tab` (e `h/l`): troca a carta (Dev ♥ / QA ♠)
-- `enter`: expande/recolhe detalhes (modelo, esforço, cota, tokens + cache, tentativas e notas)
+- `enter`: expande/recolhe detalhes da carta selecionada (modelo, esforço, cota, tokens + cache, tentativas e últimas linhas)
+- `a` (ou `e`): expande/recolhe todas as cartas de uma vez
 - `y`: copia o último erro ou a última saída completa da carta selecionada
 - `Y`: copia o conteúdo integral de `report.md` da tarefa atual
 - `q` / `esc` / `ctrl+c`: encerra o painel e cancela a execução pendente
