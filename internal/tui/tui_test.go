@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -199,3 +200,64 @@ func TestErrorBecomesNote(t *testing.T) {
 type errFake struct{}
 
 func (errFake) Error() string { return "falha simulada" }
+
+func TestErrorGoesToFailingCard(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventError, Role: "qa", Err: errors.New("falha do qa"),
+	}})
+
+	if m.cards[0].lastError != "" {
+		t.Fatalf("dev não falhou, mas lastError = %q", m.cards[0].lastError)
+	}
+	if !strings.Contains(m.cards[1].lastError, "falha do qa") {
+		t.Fatalf("qa lastError = %q", m.cards[1].lastError)
+	}
+
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if view := m.View(); !strings.Contains(view, "erro: falha do qa") {
+		t.Fatalf("detalhes do qa sem o erro:\n%s", view)
+	}
+}
+
+func TestLastErrorReplacesPrevious(t *testing.T) {
+	m := newTestModel()
+	for _, msg := range []string{"primeiro erro", "último erro"} {
+		m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+			Kind: orchestrator.EventError, Role: "dev", Err: errors.New(msg),
+		}})
+	}
+
+	if got := m.cards[0].lastError; got != "último erro" {
+		t.Fatalf("lastError = %q, quer %q", got, "último erro")
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if view := m.View(); !strings.Contains(view, "erro: último erro") {
+		t.Fatalf("detalhes sem o último erro:\n%s", view)
+	}
+}
+
+func TestFailureErrorCarriesCause(t *testing.T) {
+	m := newTestModel()
+	if err := m.failureError(); err != nil {
+		t.Fatalf("failureError sem falha = %v, quer nil", err)
+	}
+
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventError, Role: "dev", Err: errors.New("boom"),
+	}})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventState, Status: state.StatusFailed,
+	}})
+
+	err := m.failureError()
+	if err == nil {
+		t.Fatal("failureError em FAILED = nil")
+	}
+	for _, want := range []string{"FAILED", "boom"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("failureError %q sem %q", err, want)
+		}
+	}
+}

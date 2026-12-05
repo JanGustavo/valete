@@ -25,9 +25,12 @@ type Agent struct {
 	sandbox      bool
 	mode         string
 	printTimeout time.Duration
+	logDir       string
+	role         string
 	runner       Runner
 
 	mu       sync.Mutex
+	turn     int
 	cached   agent.Info
 	cachedAt time.Time
 }
@@ -37,8 +40,18 @@ func (a *Agent) Name() string { return "agy" }
 
 // Send implementa agent.Agent executando um turno único do agy.
 func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event, error) {
-	stdout, wait, err := a.runner.Start(ctx, a.args(req), a.directory(req))
+	args := a.args(req)
+	dir := a.directory(req)
+
+	log, err := a.openTurnLog(a.nextTurn(), dir, args)
 	if err != nil {
+		return nil, fmt.Errorf("agy: preparar log do turno: %w", err)
+	}
+
+	stdout, wait, err := a.runner.Start(ctx, args, dir)
+	if err != nil {
+		log.finish(-1, err.Error())
+		log.close()
 		return nil, fmt.Errorf("agy: iniciar processo: %w", a.startError(err))
 	}
 
@@ -46,13 +59,14 @@ func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event
 	go func() {
 		defer close(ch)
 		defer stdout.Close()
-		a.stream(ctx, req, stdout, wait, ch)
+		defer log.close()
+		a.stream(ctx, req, stdout, wait, ch, log)
 	}()
 	return ch, nil
 }
 
 // stream lê o NDJSON e traduz cada linha em agent.Event.
-func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadCloser, wait WaitFunc, ch chan<- agent.Event) {
+func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadCloser, wait WaitFunc, ch chan<- agent.Event, log *turnLog) {
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
@@ -84,6 +98,8 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 		if ctx.Err() != nil {
 			break
 		}
+
+		log.line(scanner.Bytes())
 
 		var ev wireEvent
 		if err := json.Unmarshal(scanner.Bytes(), &ev); err != nil {
@@ -175,6 +191,7 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 
 	scanErr := scanner.Err()
 	exitCode, stderr, waitErr := wait()
+	log.finish(exitCode, stderr)
 
 	if terminal || ctx.Err() != nil {
 		return
@@ -264,72 +281,4 @@ func emit(ctx context.Context, ch chan<- agent.Event, ev agent.Event) bool {
 
 func isSuccess(res *wireResult) bool {
 	return res.Status == "SUCCESS" && res.FinishedReason == ""
-}
-
-func toUsage(u *wireUsage) *agent.Usage {
-	if u == nil {
-		return nil
-	}
-	return &agent.Usage{
-		Input:     u.InputTokens,
-		Output:    u.OutputTokens,
-		Thinking:  u.ThinkingTokens,
-		CacheRead: u.CacheReadTokens,
-		Total:     u.TotalTokens,
-	}
-}
-
-func fromSeconds(v float64) time.Duration {
-	return time.Duration(v * float64(time.Second))
-}
-
-func formatTimeout(d time.Duration) string {
-	if d > 0 && d%time.Minute == 0 {
-		return fmt.Sprintf("%dm", int(d/time.Minute))
-	}
-	return d.String()
-}
-
-// wireEvent é o envelope NDJSON do agy.
-type wireEvent struct {
-	Event          string          `json:"event"`
-	ConversationID string          `json:"conversation_id"`
-	Init           *wireInit       `json:"init"`
-	StepUpdate     *wireStepUpdate `json:"step_update"`
-	Result         *wireResult     `json:"result"`
-}
-
-type wireInit struct {
-	ConversationID string `json:"conversation_id"`
-	Model          string `json:"model"`
-	Cwd            string `json:"cwd"`
-}
-
-type wireStepUpdate struct {
-	ConversationID  string     `json:"conversation_id"`
-	StepIndex       int        `json:"step_index"`
-	State           string     `json:"state"`
-	StepType        string     `json:"step_type"`
-	TextDelta       string     `json:"text_delta"`
-	DurationSeconds float64    `json:"duration_seconds"`
-	Usage           *wireUsage `json:"usage"`
-}
-
-type wireResult struct {
-	ConversationID  string     `json:"conversation_id"`
-	Status          string     `json:"status"`
-	Response        string     `json:"response"`
-	DurationSeconds float64    `json:"duration_seconds"`
-	NumTurns        int        `json:"num_turns"`
-	Usage           *wireUsage `json:"usage"`
-	FinishedReason  string     `json:"finished_reason"`
-	Error           string     `json:"error"`
-}
-
-type wireUsage struct {
-	InputTokens     int `json:"input_tokens"`
-	OutputTokens    int `json:"output_tokens"`
-	ThinkingTokens  int `json:"thinking_tokens"`
-	CacheReadTokens int `json:"cache_read_tokens"`
-	TotalTokens     int `json:"total_tokens"`
 }

@@ -35,25 +35,27 @@ type Config struct {
 
 // card é uma "carta" de agente no painel.
 type card struct {
-	name     string
-	suit     string
-	info     agent.Info
-	status   state.Status
-	goal     string
-	attempts int
-	tokens   agent.Usage
-	notes    []string
-	expanded bool
+	name      string
+	suit      string
+	info      agent.Info
+	status    state.Status
+	goal      string
+	attempts  int
+	tokens    agent.Usage
+	notes     []string
+	lastError string
+	expanded  bool
 }
 
 // Model é o modelo Bubble Tea do painel.
 type Model struct {
-	cards   []*card
-	cursor  int
-	status  state.Status
-	started time.Time
-	now     time.Time
-	events  <-chan orchestrator.Event
+	cards     []*card
+	cursor    int
+	status    state.Status
+	started   time.Time
+	now       time.Time
+	events    <-chan orchestrator.Event
+	lastError string
 }
 
 // NewModel cria o painel com uma carta para o Dev e outra para o QA.
@@ -125,10 +127,22 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("tui: executar painel: %w", err)
 	}
-	if model, ok := final.(Model); ok && model.FinalStatus() == state.StatusFailed {
-		return fmt.Errorf("tui: tarefa terminou em %s", state.StatusFailed)
+	if model, ok := final.(Model); ok {
+		return model.failureError()
 	}
 	return nil
+}
+
+// failureError devolve a causa completa quando a tarefa terminou em FAILED.
+// O cmd imprime esse erro no stderr depois que a TUI sai.
+func (m Model) failureError() error {
+	if m.status != state.StatusFailed {
+		return nil
+	}
+	if m.lastError != "" {
+		return fmt.Errorf("tui: tarefa terminou em %s: %s", state.StatusFailed, m.lastError)
+	}
+	return fmt.Errorf("tui: tarefa terminou em %s", state.StatusFailed)
 }
 
 type eventMsg struct{ ev orchestrator.Event }
@@ -176,10 +190,34 @@ func (m *Model) apply(ev orchestrator.Event) {
 		}
 	case orchestrator.EventError:
 		if ev.Err != nil {
-			for _, c := range m.cards {
-				c.note("erro: " + ev.Err.Error())
-			}
+			m.applyError(ev)
 		}
+	}
+}
+
+// applyError guarda a última falha na carta do papel que falhou. Erros sem
+// papel (timeout da tarefa, por exemplo) atualizam as cartas já marcadas; se
+// nenhuma estiver marcada, atingem as duas.
+func (m *Model) applyError(ev orchestrator.Event) {
+	msg := ev.Err.Error()
+	m.lastError = msg
+
+	if c := m.cardFor(ev.Role); c != nil {
+		c.fail(msg)
+		return
+	}
+
+	targets := make([]*card, 0, len(m.cards))
+	for _, c := range m.cards {
+		if c.lastError != "" {
+			targets = append(targets, c)
+		}
+	}
+	if len(targets) == 0 {
+		targets = m.cards
+	}
+	for _, c := range targets {
+		c.fail(msg)
 	}
 }
 
@@ -192,6 +230,12 @@ func (m *Model) cardFor(role string) *card {
 	default:
 		return nil
 	}
+}
+
+func (c *card) fail(msg string) {
+	c.status = state.StatusFailed
+	c.lastError = msg
+	c.note("erro: " + msg)
 }
 
 func (c *card) note(text string) {

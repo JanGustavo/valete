@@ -73,6 +73,9 @@ func (m Model) renderCard(c *card, selected bool) string {
 		}
 		fmt.Fprintf(&b, "tokens: %d\n", c.tokens.Total)
 		fmt.Fprintf(&b, "tentativas: %d\n", c.attempts)
+		if c.lastError != "" {
+			fmt.Fprintf(&b, "erro: %s\n", truncate(c.lastError, 40))
+		}
 		b.WriteString("últimos:\n")
 		if len(c.notes) == 0 {
 			b.WriteString("  —\n")

@@ -95,8 +95,7 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		if err := runCtx.Err(); err != nil {
-			o.conclude(persist, ch, &task, state.StatusFailed,
-				fmt.Errorf("orchestrator: execução interrompida: %w", err))
+			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 
@@ -114,13 +113,12 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 		dev := o.runAgent(runCtx, o.Dev, "dev", devPrompt(goal, attempt, maxAttempts, problems), &task.DevSession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
-			o.conclude(persist, ch, &task, state.StatusFailed,
-				fmt.Errorf("orchestrator: execução interrompida: %w", err))
+			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 		if dev.err != nil {
-			lastErr = fmt.Errorf("orchestrator: dev na tentativa %d: %w", attempt, dev.err)
-			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "dev", Err: dev.err})
+			lastErr = agentError("dev", attempt, dev.err)
+			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "dev", Attempt: attempt, Err: lastErr})
 			continue
 		}
 		if dev.usage != nil {
@@ -143,13 +141,12 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 		qa := o.runAgent(runCtx, o.QA, "qa", qaPrompt(task), &task.QASession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
-			o.conclude(persist, ch, &task, state.StatusFailed,
-				fmt.Errorf("orchestrator: execução interrompida: %w", err))
+			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 		if qa.err != nil {
-			lastErr = fmt.Errorf("orchestrator: qa na tentativa %d: %w", attempt, qa.err)
-			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "qa", Err: qa.err})
+			lastErr = agentError("qa", attempt, qa.err)
+			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "qa", Attempt: attempt, Err: lastErr})
 			continue
 		}
 		if qa.usage != nil {
@@ -253,12 +250,27 @@ func (o *Orchestrator) saveTask(ctx context.Context, task *state.Task) error {
 	return nil
 }
 
+// agentError contextualiza a falha de um agente com o papel e a tentativa,
+// preservando a causa original para errors.Is/As.
+func agentError(role string, attempt int, err error) error {
+	return fmt.Errorf("orchestrator: %s falhou na tentativa %d: %w", role, attempt, err)
+}
+
+// interruptError descreve a parada da tarefa, distinguindo timeout de
+// cancelamento para que a causa fique visível no evento final.
+func interruptError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("orchestrator: timeout da tarefa: %w", err)
+	}
+	return fmt.Errorf("orchestrator: execução interrompida: %w", err)
+}
+
 func (o *Orchestrator) conclude(ctx context.Context, ch chan<- Event, task *state.Task, status state.Status, cause error) {
 	task.Status = status
 	if err := o.saveTask(ctx, task); err != nil {
 		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: err})
 	}
-	emit(ctx, ch, Event{Kind: EventState, TaskID: task.ID, Status: status})
+	emit(ctx, ch, Event{Kind: EventState, TaskID: task.ID, Status: status, Err: cause})
 	if cause != nil {
 		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: cause})
 	}

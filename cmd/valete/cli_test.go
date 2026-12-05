@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/state"
 )
 
@@ -154,7 +155,7 @@ func TestRunUnknownAgent(t *testing.T) {
 }
 
 func TestBuildRegistryHasFakeAndAgy(t *testing.T) {
-	reg, err := buildRegistry("gemini-4-hydrogen-low", t.TempDir())
+	reg, err := buildRegistry("gemini-4-hydrogen-low", t.TempDir(), "dev", t.TempDir())
 	if err != nil {
 		t.Fatalf("buildRegistry: %v", err)
 	}
@@ -167,5 +168,51 @@ func TestBuildRegistryHasFakeAndAgy(t *testing.T) {
 		if a.Name() != name {
 			t.Fatalf("Name(%s) = %q", name, a.Name())
 		}
+	}
+}
+
+func TestRunHasTimeoutFlag(t *testing.T) {
+	cmd := newRunCmd(t.TempDir())
+	flag := cmd.Flags().Lookup("timeout")
+	if flag == nil {
+		t.Fatal("flag --timeout ausente")
+	}
+	if flag.DefValue != "30m0s" {
+		t.Fatalf("--timeout padrão = %q, quer %q", flag.DefValue, "30m0s")
+	}
+}
+
+func TestResolveTimeout(t *testing.T) {
+	agyMin := agy.DefaultConfig().PrintTimeout
+
+	tests := map[string]struct {
+		requested time.Duration
+		usesAgy   bool
+		want      time.Duration
+		raised    bool
+	}{
+		"fake_preserva":    {requested: 5 * time.Minute, usesAgy: false, want: 5 * time.Minute},
+		"agy_acima_do_min": {requested: 45 * time.Minute, usesAgy: true, want: 45 * time.Minute},
+		"agy_no_minimo":    {requested: agyMin, usesAgy: true, want: agyMin},
+		"agy_curto_sobe":   {requested: 5 * time.Minute, usesAgy: true, want: agyMin, raised: true},
+		"agy_zero_sobe":    {requested: 0, usesAgy: true, want: agyMin, raised: true},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, raised := resolveTimeout(tc.requested, tc.usesAgy)
+			if got != tc.want {
+				t.Fatalf("resolveTimeout = %s, quer %s", got, tc.want)
+			}
+			if raised != tc.raised {
+				t.Fatalf("raised = %v, quer %v", raised, tc.raised)
+			}
+		})
+	}
+}
+
+func TestRunHasLogDirFlag(t *testing.T) {
+	cmd := newRunCmd(t.TempDir())
+	if cmd.Flags().Lookup("log-dir") == nil {
+		t.Fatal("flag --log-dir ausente")
 	}
 }

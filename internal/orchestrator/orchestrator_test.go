@@ -2,12 +2,14 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/agent/fake"
+	"github.com/jangustavo/valete/internal/handoff"
 	"github.com/jangustavo/valete/internal/state"
 )
 
@@ -183,4 +185,192 @@ func TestRunValidation(t *testing.T) {
 	if _, err := o.Run(context.Background(), "x"); err == nil {
 		t.Fatal("Run sem configuração: erro esperado")
 	}
+}
+
+func TestRunCompletesWithinTaskTimeout(t *testing.T) {
+	dev := &devAgent{Agent: fake.New(fake.Config{
+		Replies: []fake.Reply{{Text: "implementado"}},
+		Delay:   time.Second,
+	})}
+	f := newFixture(t, dev, []string{passedReport}, 1)
+	f.o.Timeout = 5 * time.Second
+
+	start := time.Now()
+	ch, err := f.o.Run(context.Background(), "cabe no timeout")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+	elapsed := time.Since(start)
+
+	if elapsed >= 5*time.Second {
+		t.Fatalf("Run levou %s, deveria completar antes do timeout de 5s", elapsed)
+	}
+	if got := finalStatus(events); got != state.StatusCompleted {
+		t.Fatalf("status final = %q, quer %q (eventos: %+v)", got, state.StatusCompleted, events)
+	}
+	if task := onlyTask(t, f.store); task.Status != state.StatusCompleted {
+		t.Fatalf("task.Status = %q, quer %q", task.Status, state.StatusCompleted)
+	}
+}
+
+func TestRunTimeoutCauseIsVisible(t *testing.T) {
+	dev := &devAgent{Agent: fake.New(fake.Config{
+		Replies: []fake.Reply{{Text: "tarde demais"}},
+		Delay:   time.Second,
+	})}
+	f := newFixture(t, dev, []string{passedReport}, 1)
+	f.o.Timeout = 500 * time.Millisecond
+
+	start := time.Now()
+	ch, err := f.o.Run(context.Background(), "estoura o timeout")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Run levou %s, quer encerrar no timeout de 500ms", elapsed)
+	}
+
+	if got := finalStatus(events); got != state.StatusFailed {
+		t.Fatalf("status final = %q, quer %q", got, state.StatusFailed)
+	}
+
+	found := false
+	for _, ev := range events {
+		if ev.Kind == EventError && ev.Err != nil &&
+			errors.Is(ev.Err, context.DeadlineExceeded) &&
+			strings.Contains(ev.Err.Error(), "timeout") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("causa timeout não visível nos eventos: %+v", events)
+	}
+	if task := onlyTask(t, f.store); task.Status != state.StatusFailed {
+		t.Fatalf("task.Status = %q, quer %q", task.Status, state.StatusFailed)
+	}
+}
+
+func TestRunDevFailureShowsCause(t *testing.T) {
+	dev := &devAgent{Agent: fake.New(fake.Config{
+		Replies: []fake.Reply{{Text: "não deveria responder"}},
+		FailAt:  1,
+	})}
+	f := newFixture(t, dev, []string{passedReport}, 1)
+
+	ch, err := f.o.Run(context.Background(), "dev falha")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+
+	if got := finalStatus(events); got != state.StatusFailed {
+		t.Fatalf("status final = %q, quer %q", got, state.StatusFailed)
+	}
+	if !hasError(events, fake.ErrFailure) {
+		t.Fatalf("nenhum evento com a causa do FakeAgent: %+v", events)
+	}
+
+	last := lastErrorEvent(t, events)
+	msg := last.Err.Error()
+	for _, want := range []string{"dev falhou na tentativa 1", "fake: chamada 1"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("causa final %q sem %q", msg, want)
+		}
+	}
+
+	roleErr := errorEventForRole(t, events, "dev")
+	for _, want := range []string{"dev", "tentativa 1", "fake: chamada 1"} {
+		if !strings.Contains(roleErr.Err.Error(), want) {
+			t.Fatalf("causa do dev %q sem %q", roleErr.Err, want)
+		}
+	}
+	if roleErr.Attempt != 1 {
+		t.Fatalf("attempt = %d, quer 1", roleErr.Attempt)
+	}
+
+	final := lastStateEvent(t, events)
+	if final.Err == nil || !strings.Contains(final.Err.Error(), "dev falhou na tentativa 1") {
+		t.Fatalf("estado final sem a causa do dev: %+v", final)
+	}
+}
+
+func TestRunQAFailureShowsCause(t *testing.T) {
+	root := t.TempDir()
+	qa := &qaAgent{
+		Agent:   fake.New(fake.Config{Replies: []fake.Reply{{Text: "x"}}, FailAt: 1}),
+		root:    root,
+		reports: []string{passedReport},
+	}
+	store := state.NewFileStore(root)
+	o := &Orchestrator{
+		Dev:         fake.New(fake.Config{Replies: []fake.Reply{{Text: "implementado"}}}),
+		QA:          qa,
+		Store:       store,
+		Handoff:     handoff.New(root),
+		MaxAttempts: 1,
+	}
+
+	ch, err := o.Run(context.Background(), "qa falha")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+
+	if got := finalStatus(events); got != state.StatusFailed {
+		t.Fatalf("status final = %q, quer %q", got, state.StatusFailed)
+	}
+	if !hasError(events, fake.ErrFailure) {
+		t.Fatalf("nenhum evento com a causa do FakeAgent: %+v", events)
+	}
+
+	roleErr := errorEventForRole(t, events, "qa")
+	for _, want := range []string{"qa", "tentativa 1", "fake: chamada 1"} {
+		if !strings.Contains(roleErr.Err.Error(), want) {
+			t.Fatalf("causa do qa %q sem %q", roleErr.Err, want)
+		}
+	}
+	if roleErr.Attempt != 1 {
+		t.Fatalf("attempt = %d, quer 1", roleErr.Attempt)
+	}
+
+	last := lastErrorEvent(t, events)
+	if !strings.Contains(last.Err.Error(), "qa falhou na tentativa 1") {
+		t.Fatalf("causa final %q sem a falha do qa", last.Err)
+	}
+}
+
+func lastErrorEvent(t *testing.T, events []Event) Event {
+	t.Helper()
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == EventError {
+			return events[i]
+		}
+	}
+	t.Fatalf("nenhum EventError em %+v", events)
+	return Event{}
+}
+
+func errorEventForRole(t *testing.T, events []Event, role string) Event {
+	t.Helper()
+	for _, ev := range events {
+		if ev.Kind == EventError && ev.Role == role {
+			return ev
+		}
+	}
+	t.Fatalf("nenhum EventError do papel %q em %+v", role, events)
+	return Event{}
+}
+
+func lastStateEvent(t *testing.T, events []Event) Event {
+	t.Helper()
+	var last Event
+	for _, ev := range events {
+		if ev.Kind == EventState {
+			last = ev
+		}
+	}
+	return last
 }

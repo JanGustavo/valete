@@ -25,6 +25,13 @@ type Config struct {
 
 	// WorkDir é o diretório de trabalho do processo.
 	WorkDir string
+
+	// LogDir grava um arquivo por turno (args, NDJSON e stderr).
+	// Vazio desliga o log.
+	LogDir string
+
+	// Role identifica o agente nos nomes dos logs: "dev" ou "qa".
+	Role string
 }
 
 // DefaultConfig devolve os defaults seguros: sandbox ligado, modo
@@ -60,6 +67,8 @@ func New(cfg Config) *Agent {
 		sandbox:      cfg.Sandbox,
 		mode:         cfg.Mode,
 		printTimeout: cfg.PrintTimeout,
+		logDir:       cfg.LogDir,
+		role:         cfg.Role,
 		runner:       ExecRunner{Bin: cfg.Bin},
 	}
 }
