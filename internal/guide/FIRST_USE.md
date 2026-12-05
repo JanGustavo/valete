@@ -37,7 +37,11 @@ Na TUI:
 - `a`: expande ou recolhe todas as cartas
 - `y`: copia o erro ou a última saída da carta selecionada
 - `Y`: copia o `report.md` completo
+- `↑` / `↓`, `PgUp` / `PgDn` ou roda do mouse: rola a tela inteira
+- `i`: ao terminar, digita um **novo prompt** e roda outro ciclo sem sair
 - `q` / `Esc`: sai do painel
+
+Ao concluir, o painel continua aberto mostrando **MUDANÇAS E RESULTADO** (arquivos alterados e diff).
 
 ## 3. Rodando com o Antigravity (`agy`) real
 
@@ -105,7 +109,21 @@ Depois basta rodar:
 valete run --tui --goal "sua tarefa aqui"
 ```
 
-## 6. Comandos do dia a dia
+## 6. Contexto central e memória do QA
+
+Descreva as regras de negócio do projeto uma vez; Dev e QA passam a consultá-las:
+
+```sh
+valete context init      # cria .valete/context.md para você editar
+valete context show      # mostra o contexto e a sessão de QA salva
+valete context reset-qa  # apaga a memória do QA e começa do zero
+```
+
+- O **QA lembra das entregas anteriores** do projeto (sessão persistente) e cobra regressões entre módulos; o Dev começa limpo a cada tarefa.
+- Ao reprovar, o QA pode sugerir `decision: rework` (corrigir) ou `decision: revert` (voltar atrás).
+- Use `--fresh-qa` em `valete run` para ignorar a memória só uma vez.
+
+## 7. Comandos do dia a dia
 
 - `valete doctor` — checa `agy`, cota, modelos, permissões, clipboard e `git`
 - `valete models` — lista modelos e cota restante por grupo

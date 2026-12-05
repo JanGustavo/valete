@@ -58,11 +58,26 @@ Para Zsh ou Fish, gere o script correspondente com `valete completion zsh` ou
    - problema 2
    ```
 
+   Ao reprovar, o QA pode indicar no frontmatter `decision: rework` (corrigir) ou
+   `decision: revert` (desfazer a abordagem); a decisão volta ao Dev junto com os problemas.
+
 4. `passed` conclui a tarefa; `failed` devolve os problemas ao Dev na próxima
    tentativa. Ao esgotar `--max-attempts`, a tarefa termina em `FAILED` e pede
    intervenção humana (podendo ser retomada com `valete resume`).
 
 Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
+
+### Contexto central e memória do QA
+
+- **`.valete/context.md`** (crie com `valete context init`): regras de negócio,
+  contratos entre módulos e validação esperada. É injetado no prompt do Dev
+  (consultar antes de alterar código) e do QA (validar conformidade e integração).
+- **Sessão persistente de QA**: o QA reaproveita a mesma conversa entre tarefas
+  do mesmo projeto (por agente, salva em `.valete/state.json`), lembrando de
+  entregas anteriores para cobrar regressões. O Dev sempre começa limpo por tarefa.
+  Se a conversa expirar, o Valete recria automaticamente.
+- `--fresh-qa` em `run`/`resume` ignora a memória só nesta execução;
+  `valete context reset-qa` apaga a memória salva.
 
 ## Comandos
 
@@ -70,6 +85,7 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 valete first-use                      # abre o guia visual interativo de primeiro uso (aliases: first_use, guia)
 valete configure                      # assistente interativo para criar/editar perfis (economico, desempenho...)
 valete profile [list|use|show|delete] # lista e alterna o perfil ativo em .valete/config.json
+valete context [show|init|reset-qa]   # contexto central (.valete/context.md) e memória do QA
 valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
@@ -87,7 +103,14 @@ valete version [--json]               # exibe versão, commit e data de build
 - `a` (ou `e`): expande/recolhe todas as cartas de uma vez
 - `y`: copia o último erro ou a última saída completa da carta selecionada
 - `Y`: copia o conteúdo integral de `report.md` da tarefa atual
+- `↑/↓`, `j/k`, `PgUp/PgDn`, `g/G` ou roda do mouse: rola a tela inteira (cabeçalho e rodapé fixos)
+- `i` (ou `n`, `/`): após concluir, abre a caixa **NOVO PROMPT** para disparar outro ciclo no mesmo painel (`Enter` envia, `Esc` volta)
 - `q` / `esc` / `ctrl+c`: encerra o painel e cancela a execução pendente
+
+O painel abre imediatamente (`estado: PREPARANDO`) enquanto consulta modelos e
+cota do `agy` em paralelo. Ao terminar, **não fecha sozinho**: mostra o quadro
+**MUDANÇAS E RESULTADO** (`git status`, `git diff` sem `.valete/` e prévia de
+arquivos novos) até você sair.
 
 O clipboard tenta **OSC 52** primeiro (com suporte a `tmux`) e usa `wl-copy`,
 `xclip`, `xsel` ou `pbcopy` como fallback. Defina `VALETE_CLIPBOARD=native` para
