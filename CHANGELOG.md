@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 (2026-12-05)
+
+### Novidades
+- **`valete configure`**: assistente interativo (Bubble Tea com filtro ao vivo de modelos via `agy models`) e modo via flags (`--profile`, `--dev`, `--qa`, `--dev-model`, `--qa-model`, `--dev-effort`, `--qa-effort`, `--activate`, `-y/--yes`, `--json`) para criar/atualizar perfis em `.valete/config.json` sem editar JSON manualmente.
+- **`valete profile`**: subcomandos `list`, `use <nome>`, `show [nome]` (`--json`) e `delete <nome>` para listar e alternar entre perfis salvos (ex.: `economico` ↔ `desempenho`).
+- **`--profile` em `run` e `resume`**: seleciona um perfil salvo apenas para a execução atual, com autocompletar via `Tab`.
+- **`internal/config`**: escrita atômica `Save`, `DefaultPath`, `SetPreset`, `UsePreset`, `DeletePreset` e `PresetNames`.
+
 ## v0.5.0 (2026-12-05)
 
 ### Novidades
