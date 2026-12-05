@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.9.0 (2026-12-05)
+
+### Novidades
+- **Central Interativa ao rodar `valete` puro**:
+  - Executar `valete` sem argumentos em um terminal interativo inicializa automaticamente `.valete/{context,dev-context,qa-context}.md`, verifica se já existe tarefa pendente para retomar (`resume`) ou permite iniciar uma nova tarefa na hora, mostra perfil e estado da sessão persistente do QA, e dá acesso direto à configuração e ao guia.
+  - Em pipes/scripts sem TTY (ou com `--help`), continua exibindo a ajuda completa para integração limpa com ferramentas e agentes externos (preparando a Fase 3 / adapter Claude Code).
+- **Contextos separados para Projeto, Dev (`♥`) e QA (`♠`) + Refatoração por IA**:
+  - `internal/handoff` e `internal/orchestrator`: suporte a `.valete/context.md` (compartilhado), `.valete/dev-context.md` (injetado só no Dev) e `.valete/qa-context.md` (injetado só no QA), ignorando templates vazios para não desperdiçar tokens.
+  - `valete context` expandido com `--role all|project|dev|qa`, `add`, `edit` (`$EDITOR`) e **`ai` / `refactor`** (pede ao agente configurado para adicionar regras ou refatorar o Markdown de contexto), também acessível pela tecla `r` na Central Interativa.
+
 ## v0.8.1 (2026-12-05)
 
 ### Documentação

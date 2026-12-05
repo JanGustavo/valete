@@ -101,8 +101,53 @@ func qaPromptWithContext(task state.Task, projectCtx string, continuedSession bo
 	return b.String()
 }
 
+func composePromptContext(projectCtx, roleTitle, roleCtx string) string {
+	proj := stripEmptyTemplate(projectCtx)
+	role := stripEmptyTemplate(roleCtx)
+	if proj == "" && role == "" {
+		return ""
+	}
+	if role == "" {
+		return proj
+	}
+	if proj == "" {
+		return roleTitle + "\n" + role
+	}
+	return proj + "\n\n" + roleTitle + "\n" + role
+}
+
+func stripEmptyTemplate(raw string) string {
+	clean := stripHTMLComments(raw)
+	var activeLines []string
+	for _, line := range strings.Split(clean, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		activeLines = append(activeLines, t)
+	}
+	if len(activeLines) == 0 {
+		return ""
+	}
+	return strings.TrimSpace(clean)
+}
+
+func stripHTMLComments(s string) string {
+	for {
+		start := strings.Index(s, "<!--")
+		if start < 0 {
+			return s
+		}
+		end := strings.Index(s[start+4:], "-->")
+		if end < 0 {
+			return s[:start]
+		}
+		s = s[:start] + s[start+4+end+3:]
+	}
+}
+
 func formatProjectContextBlock(projectCtx string) string {
-	trimmed := strings.TrimSpace(projectCtx)
+	trimmed := stripEmptyTemplate(projectCtx)
 	if trimmed == "" {
 		return ""
 	}
@@ -110,7 +155,7 @@ func formatProjectContextBlock(projectCtx string) string {
 	truncatedNote := ""
 	if len(runes) > maxPromptContextRunes {
 		trimmed = string(runes[:maxPromptContextRunes]) + "\n..."
-		truncatedNote = "\n(Contexto truncado no prompt; leia .valete/context.md na íntegra com `cat` se precisar de detalhes.)"
+		truncatedNote = "\n(Contexto truncado no prompt; leia .valete/context.md, dev-context.md ou qa-context.md com `cat` se precisar de detalhes.)"
 	}
 	return "## Contexto central do projeto (.valete/context.md)\n" + trimmed + truncatedNote
 }

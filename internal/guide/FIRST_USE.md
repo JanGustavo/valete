@@ -109,14 +109,18 @@ Depois basta rodar:
 valete run --tui --goal "sua tarefa aqui"
 ```
 
-## 6. Contexto central e memória do QA
+## 6. Central Interativa (`valete`) e Contextos (Projeto, Dev e QA)
 
-Descreva as regras de negócio do projeto uma vez; Dev e QA passam a consultá-las:
+Rode apenas `valete` na pasta do projeto para abrir a **Central do Projeto**: ela cria automaticamente `context.md`, `dev-context.md` e `qa-context.md` em `.valete/`, detecta tarefas pendentes para retomar, inicia novas tarefas e permite editar ou pedir à IA para refatorar cada contexto (`r`).
+
+Pelo terminal você também pode gerenciar direto:
 
 ```sh
-valete context init      # cria .valete/context.md para você editar
-valete context show      # mostra o contexto e a sessão de QA salva
-valete context reset-qa  # apaga a memória do QA e começa do zero
+valete context init                                    # cria context.md, dev-context.md e qa-context.md
+valete context add --role dev "Sem estado global"      # adiciona regra rápida ao Dev (♥)
+valete context ai --role qa "Cobrar idempotência"      # pede ao agente para refatorar/adicionar regras
+valete context show                                    # mostra contextos e sessão de QA salva
+valete context reset-qa                                # apaga a memória do QA e começa do zero
 ```
 
 - O **QA lembra das entregas anteriores** do projeto (sessão persistente) e cobra regressões entre módulos; o Dev começa limpo a cada tarefa.

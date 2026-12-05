@@ -93,17 +93,19 @@ func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
    ou esgotar --max-attempts.
 
 Configuração opcional por projeto em .valete/config.json (papéis, presets, cota e --allow).
-Contexto central em .valete/context.md (regras de negócio lidas por Dev e QA); o QA
-mantém memória entre tarefas do projeto (desative uma vez com --fresh-qa).
+Contextos vivos em .valete/{context,dev-context,qa-context}.md (gerenciáveis manualmente ou
+via IA com 'valete context ai'); o QA mantém memória entre tarefas do projeto (--fresh-qa ignora).
 Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.
 
+Rode apenas 'valete' em um terminal interativo para abrir a Central do Projeto!
 Primeira vez usando o Valete? Rode: valete first-use
 Para criar e alternar perfis (economico, desempenho...): valete configure | valete profile
-Para regras de negócio e memória do QA: valete context init | show | reset-qa`,
-		Example: `  valete first-use
+Para contextos (Projeto, Dev, QA) e memória do QA: valete context [show|init|add|edit|ai|reset-qa]`,
+		Example: `  valete
+  valete first-use
   valete configure
   valete profile use desempenho
-  valete context init
+  valete context ai --role qa "Cobrar testes de integração em pagamentos"
   valete doctor
   valete models
   valete run --goal "criar parser" --tui
@@ -112,13 +114,19 @@ Para regras de negócio e memória do QA: valete context init | show | reset-qa`
 		Version:       versionLine(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if !isTerminalWriter(cmd.OutOrStdout()) {
+				return cmd.Help()
+			}
+			return runHomeHub(cmd, dir, deps)
+		},
 	}
 	root.AddCommand(
 		newRunCmd(dir, deps),
 		newResumeCmd(dir, deps),
 		newConfigureCmd(dir, deps),
 		newProfileCmd(dir),
-		newContextCmd(dir),
+		newContextCmd(dir, deps),
 		newStatusCmd(dir),
 		newModelsCmd(dir, deps),
 		newDoctorCmd(dir, deps),

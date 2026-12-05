@@ -67,11 +67,13 @@ Para Zsh ou Fish, gere o script correspondente com `valete completion zsh` ou
 
 Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 
-### Contexto central e memória do QA
+### Contexto por papel (Projeto, Dev e QA), refatoração via IA e memória do QA
 
-- **`.valete/context.md`** (crie com `valete context init`): regras de negócio,
-  contratos entre módulos e validação esperada. É injetado no prompt do Dev
-  (consultar antes de alterar código) e do QA (validar conformidade e integração).
+- **Três arquivos de contexto em `.valete/`** (criados automaticamente ao rodar `valete` ou com `valete context init`):
+  - `.valete/context.md`: regras de negócio globais e contratos compartilhados.
+  - `.valete/dev-context.md`: convenções de código, arquitetura e padrões só do **Dev (♥)**.
+  - `.valete/qa-context.md`: critérios de aceite e cenários de integração só do **QA (♠)**.
+- **Edição e refatoração com IA**: adicione regras rápido com `valete context add --role dev|qa|project "..."`, abra no `$EDITOR` com `valete context edit` ou peça para o agente refatorar/acrescentar regras com `valete context ai --role dev|qa|project|all "<instrução>"` (ou tecla `r` na Central Interativa do `valete`).
 - **Sessão persistente de QA**: o QA reaproveita a mesma conversa entre tarefas
   do mesmo projeto (por agente, salva em `.valete/state.json`), lembrando de
   entregas anteriores para cobrar regressões. O Dev sempre começa limpo por tarefa.
@@ -82,10 +84,11 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 ## Comandos
 
 ```sh
+valete                                # abre a Central Interativa (detecta sessão pendente, inicia tarefa, edita/refatora contextos Dev/QA)
 valete first-use                      # abre o guia visual interativo de primeiro uso (aliases: first_use, guia)
 valete configure                      # assistente interativo para criar/editar perfis (economico, desempenho...)
 valete profile [list|use|show|delete] # lista e alterna o perfil ativo em .valete/config.json
-valete context [show|init|reset-qa]   # contexto central (.valete/context.md) e memória do QA
+valete context [show|init|add|edit|ai|reset-qa] # contextos (Projeto, Dev ♥, QA ♠), refatoração por IA e memória do QA
 valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
