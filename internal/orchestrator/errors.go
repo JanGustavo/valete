@@ -1,0 +1,76 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"github.com/jangustavo/valete/internal/state"
+)
+
+// permanentError indica erro determinístico que não melhora com novas
+// tentativas (binário ausente, permissão negada, credencial inválida).
+type permanentError interface {
+	Permanent() bool
+}
+
+// conversationNotFoundError indica que o SessionID informado não existe mais.
+type conversationNotFoundError interface {
+	ConversationNotFound() bool
+}
+
+func isPermanentError(err error) bool {
+	var p permanentError
+	return errors.As(err, &p) && p.Permanent()
+}
+
+func isConversationNotFoundError(err error) bool {
+	var c conversationNotFoundError
+	return errors.As(err, &c) && c.ConversationNotFound()
+}
+
+// agentError contextualiza a falha de um agente com o papel e a tentativa,
+// preservando a causa original para errors.Is/As.
+func agentError(role string, attempt int, err error) error {
+	return fmt.Errorf("orchestrator: %s falhou na tentativa %d: %w", role, attempt, err)
+}
+
+// missingReportError descreve o QA que terminou sem gravar report.md,
+// preservando a causa do agente quando houver e apontando os logs.
+func (o *Orchestrator) missingReportError(taskID string, cause error) error {
+	logs := o.LogDir
+	if logs == "" {
+		logs = filepath.Join(".valete", "logs")
+	}
+	err := fmt.Errorf("orchestrator: o QA terminou sem gravar report.md (tarefa %s); logs: %s", taskID, logs)
+	if cause != nil {
+		return fmt.Errorf("%w; erro do agente: %w", err, cause)
+	}
+	return err
+}
+
+// interruptError descreve a parada da tarefa, distinguindo timeout de
+// cancelamento para que a causa fique visível no evento final.
+func interruptError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("orchestrator: timeout da tarefa: %w", err)
+	}
+	return fmt.Errorf("orchestrator: execução interrompida: %w", err)
+}
+
+func (o *Orchestrator) conclude(ctx context.Context, ch chan<- Event, task *state.Task, status state.Status, cause error) {
+	task.Status = status
+	if cause != nil {
+		task.LastError = cause.Error()
+	} else {
+		task.LastError = ""
+	}
+	if err := o.saveTask(ctx, task); err != nil {
+		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: err})
+	}
+	emit(ctx, ch, Event{Kind: EventState, TaskID: task.ID, Status: status, Err: cause})
+	if cause != nil {
+		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: cause})
+	}
+}

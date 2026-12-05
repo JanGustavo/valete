@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,32 +21,85 @@ type Handoff interface {
 	ReadReport(ctx context.Context, taskID string) (handoff.Report, error)
 }
 
+// TaskMeta guarda metadados opcionais gravados na tarefa para permitir retomada.
+type TaskMeta struct {
+	WorkDir  string
+	DevAgent string
+	QAAgent  string
+	DevModel string
+	QAModel  string
+}
+
 // Orchestrator conduz a troca dev↔QA de uma tarefa. Ele nunca chama modelo:
 // conversa apenas com agent.Agent.
 type Orchestrator struct {
-	Dev         agent.Agent
-	QA          agent.Agent
-	Store       state.Store
-	Handoff     Handoff
-	MaxAttempts int
-	Timeout     time.Duration
-
-	// LogDir é o diretório dos logs por turno, citado nas mensagens de
-	// falha. Vazio usa .valete/logs.
-	LogDir string
+	Dev          agent.Agent
+	QA           agent.Agent
+	Store        state.Store
+	Handoff      Handoff
+	MaxAttempts  int
+	Timeout      time.Duration
+	LogDir       string
+	Meta         TaskMeta
+	DiffSnapshot func(ctx context.Context) string
 }
 
-// Run inicia a tarefa e devolve o canal de eventos para a UI. O consumidor
-// deve drenar o canal até o fechamento.
+// Run inicia uma nova tarefa e devolve o canal de eventos para a UI.
+// O consumidor deve drenar o canal até o fechamento.
 func (o *Orchestrator) Run(ctx context.Context, goal string) (<-chan Event, error) {
 	if err := o.validate(); err != nil {
 		return nil, err
 	}
 
+	task := state.Task{
+		ID:        newTaskID(),
+		Goal:      goal,
+		Status:    state.StatusRunning,
+		WorkDir:   o.Meta.WorkDir,
+		DevAgent:  o.Meta.DevAgent,
+		QAAgent:   o.Meta.QAAgent,
+		DevModel:  o.Meta.DevModel,
+		QAModel:   o.Meta.QAModel,
+		UpdatedAt: time.Now().UTC(),
+	}
+
 	ch := make(chan Event, 64)
 	go func() {
 		defer close(ch)
-		o.run(ctx, goal, ch)
+		o.runNew(ctx, task, ch)
+	}()
+	return ch, nil
+}
+
+// Resume retoma uma tarefa existente não concluída preservando ID, objetivo,
+// sessões anteriores e problemas do último report.md.
+func (o *Orchestrator) Resume(ctx context.Context, taskID string) (<-chan Event, error) {
+	if err := o.validate(); err != nil {
+		return nil, err
+	}
+	task, err := o.Store.Get(ctx, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("orchestrator: retomar tarefa %s: %w", taskID, err)
+	}
+	if task.Status == state.StatusCompleted {
+		return nil, fmt.Errorf("orchestrator: tarefa %s já está %s", taskID, state.StatusCompleted)
+	}
+
+	var problems []string
+	if report, err := o.Handoff.ReadReport(ctx, task.ID); err == nil && report.Status == handoff.StatusFailed {
+		problems = reportFeedback(report)
+	}
+	prevErr := task.LastError
+	if len(problems) > 0 {
+		prevErr = ""
+	}
+	task.Status = state.StatusRunning
+	task.LastError = ""
+
+	ch := make(chan Event, 64)
+	go func() {
+		defer close(ch)
+		o.executeLoop(ctx, task, task.Attempts, problems, prevErr, ch)
 	}()
 	return ch, nil
 }
@@ -73,19 +125,17 @@ func (o *Orchestrator) maxAttempts() int {
 	return 3
 }
 
-func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
+func (o *Orchestrator) runNew(ctx context.Context, task state.Task, ch chan<- Event) {
 	persist := context.WithoutCancel(ctx)
-
-	task := state.Task{
-		ID:        newTaskID(),
-		Goal:      goal,
-		Status:    state.StatusRunning,
-		UpdatedAt: time.Now().UTC(),
-	}
 	if err := o.Store.Save(persist, task); err != nil {
 		emit(persist, ch, Event{Kind: EventError, TaskID: task.ID, Err: fmt.Errorf("orchestrator: criar tarefa: %w", err)})
 		return
 	}
+	o.executeLoop(ctx, task, 0, nil, "", ch)
+}
+
+func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAttempt int, problems []string, prevErr string, ch chan<- Event) {
+	persist := context.WithoutCancel(ctx)
 	emit(persist, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusRunning})
 
 	runCtx := ctx
@@ -96,15 +146,15 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 	}
 
 	maxAttempts := o.maxAttempts()
-	var problems []string
 	var lastErr error
 
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
+	for i := 1; i <= maxAttempts; i++ {
 		if err := runCtx.Err(); err != nil {
 			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 
+		attempt := baseAttempt + i
 		task.Attempts = attempt
 		task.Status = state.StatusRunning
 		if err := o.saveTask(persist, &task); err != nil {
@@ -116,15 +166,25 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 
 		// Dev implementa.
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		dev := o.runAgent(runCtx, o.Dev, "dev", devPrompt(goal, attempt, maxAttempts, problems), &task.DevSession, task.ID, ch)
+		dev := o.runAgent(runCtx, o.Dev, "dev", devPrompt(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr), &task.DevSession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
+			_ = o.saveTask(persist, &task)
 			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 		if dev.err != nil {
+			if isConversationNotFoundError(dev.err) {
+				task.DevSession = ""
+			}
 			lastErr = agentError("dev", attempt, dev.err)
+			prevErr = lastErr.Error()
+			_ = o.saveTask(persist, &task)
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "dev", Attempt: attempt, Err: lastErr})
+			if isPermanentError(dev.err) {
+				o.conclude(persist, ch, &task, state.StatusFailed, lastErr)
+				return
+			}
 			continue
 		}
 		if dev.usage != nil {
@@ -136,9 +196,15 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 		}
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusRunning})
 
-		// Grava o brief e deixa o QA validar.
-		if err := o.Handoff.WriteBrief(runCtx, task.ID, briefContent(goal, attempt, dev.text)); err != nil {
+		// Grava o brief enriquecido e deixa o QA validar.
+		var diffSummary string
+		if o.DiffSnapshot != nil {
+			diffSummary = o.DiffSnapshot(runCtx)
+		}
+		brief := briefContent(task.Goal, attempt, dev.text, problems, diffSummary)
+		if err := o.Handoff.WriteBrief(runCtx, task.ID, brief); err != nil {
 			lastErr = fmt.Errorf("orchestrator: gravar brief: %w", err)
+			prevErr = lastErr.Error()
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Err: lastErr})
 			continue
 		}
@@ -147,17 +213,25 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 		qa := o.runAgent(runCtx, o.QA, "qa", qaPrompt(task), &task.QASession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
+			_ = o.saveTask(persist, &task)
 			o.conclude(persist, ch, &task, state.StatusFailed, interruptError(err))
 			return
 		}
 		if qa.err != nil {
+			if isConversationNotFoundError(qa.err) {
+				task.QASession = ""
+			}
 			lastErr = agentError("qa", attempt, qa.err)
-			// Sem report.md a causa real quase sempre é o erro do próprio
-			// agente; cite o arquivo ausente e onde procurar os logs.
 			if _, reportErr := o.Handoff.ReadReport(runCtx, task.ID); errors.Is(reportErr, fs.ErrNotExist) {
 				lastErr = o.missingReportError(task.ID, lastErr)
 			}
+			prevErr = lastErr.Error()
+			_ = o.saveTask(persist, &task)
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "qa", Attempt: attempt, Err: lastErr})
+			if isPermanentError(qa.err) {
+				o.conclude(persist, ch, &task, state.StatusFailed, lastErr)
+				return
+			}
 			continue
 		}
 		if qa.usage != nil {
@@ -176,6 +250,7 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 			} else {
 				lastErr = fmt.Errorf("orchestrator: ler report: %w", err)
 			}
+			prevErr = lastErr.Error()
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Err: lastErr})
 			continue
 		}
@@ -184,18 +259,26 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 			return
 		}
 
-		problems = report.Problems
-		if len(problems) == 0 {
-			problems = []string{"QA reprovou sem detalhar problemas"}
-		}
+		problems = reportFeedback(report)
+		prevErr = ""
 		lastErr = fmt.Errorf("orchestrator: QA reprovou a tentativa %d", attempt)
 	}
 
 	cause := fmt.Errorf("orchestrator: %d tentativas esgotadas; intervenção humana necessária", maxAttempts)
 	if lastErr != nil {
-		cause = fmt.Errorf("%w: %v", cause, lastErr)
+		cause = fmt.Errorf("%w: %w", cause, lastErr)
 	}
 	o.conclude(persist, ch, &task, state.StatusFailed, cause)
+}
+
+func reportFeedback(report handoff.Report) []string {
+	if len(report.Problems) > 0 {
+		return report.Problems
+	}
+	if body := strings.TrimSpace(report.Body); body != "" {
+		return []string{body}
+	}
+	return []string{"QA reprovou sem detalhar problemas"}
 }
 
 // agentOutcome resume o resultado de uma execução de agente.
@@ -263,44 +346,4 @@ func (o *Orchestrator) saveTask(ctx context.Context, task *state.Task) error {
 		return fmt.Errorf("orchestrator: salvar tarefa %s: %w", task.ID, err)
 	}
 	return nil
-}
-
-// agentError contextualiza a falha de um agente com o papel e a tentativa,
-// preservando a causa original para errors.Is/As.
-func agentError(role string, attempt int, err error) error {
-	return fmt.Errorf("orchestrator: %s falhou na tentativa %d: %w", role, attempt, err)
-}
-
-// missingReportError descreve o QA que terminou sem gravar report.md,
-// preservando a causa do agente quando houver e apontando os logs.
-func (o *Orchestrator) missingReportError(taskID string, cause error) error {
-	logs := o.LogDir
-	if logs == "" {
-		logs = filepath.Join(".valete", "logs")
-	}
-	err := fmt.Errorf("orchestrator: o QA terminou sem gravar report.md (tarefa %s); logs: %s", taskID, logs)
-	if cause != nil {
-		return fmt.Errorf("%w; erro do agente: %w", err, cause)
-	}
-	return err
-}
-
-// interruptError descreve a parada da tarefa, distinguindo timeout de
-// cancelamento para que a causa fique visível no evento final.
-func interruptError(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("orchestrator: timeout da tarefa: %w", err)
-	}
-	return fmt.Errorf("orchestrator: execução interrompida: %w", err)
-}
-
-func (o *Orchestrator) conclude(ctx context.Context, ch chan<- Event, task *state.Task, status state.Status, cause error) {
-	task.Status = status
-	if err := o.saveTask(ctx, task); err != nil {
-		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: err})
-	}
-	emit(ctx, ch, Event{Kind: EventState, TaskID: task.ID, Status: status, Err: cause})
-	if cause != nil {
-		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: cause})
-	}
 }

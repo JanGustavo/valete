@@ -26,6 +26,12 @@ type Task struct {
 	Attempts   int       `json:"attempts"`
 	DevSession string    `json:"dev_session,omitempty"`
 	QASession  string    `json:"qa_session,omitempty"`
+	WorkDir    string    `json:"work_dir,omitempty"`
+	DevAgent   string    `json:"dev_agent,omitempty"`
+	QAAgent    string    `json:"qa_agent,omitempty"`
+	DevModel   string    `json:"dev_model,omitempty"`
+	QAModel    string    `json:"qa_model,omitempty"`
+	LastError  string    `json:"last_error,omitempty"`
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 

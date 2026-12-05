@@ -40,6 +40,24 @@ func New(root string) *Handoff {
 	return &Handoff{root: root}
 }
 
+// BriefPath devolve o caminho de brief.md da tarefa.
+func (h *Handoff) BriefPath(taskID string) (string, error) {
+	dir, err := h.taskDir(taskID)
+	if err != nil {
+		return "", fmt.Errorf("handoff: caminho do brief: %w", err)
+	}
+	return filepath.Join(dir, briefName), nil
+}
+
+// ReportPath devolve o caminho de report.md da tarefa.
+func (h *Handoff) ReportPath(taskID string) (string, error) {
+	dir, err := h.taskDir(taskID)
+	if err != nil {
+		return "", fmt.Errorf("handoff: caminho do report: %w", err)
+	}
+	return filepath.Join(dir, reportName), nil
+}
+
 // WriteBrief grava brief.md da tarefa com o conteúdo informado.
 func (h *Handoff) WriteBrief(ctx context.Context, taskID, brief string) error {
 	if err := ctx.Err(); err != nil {
@@ -59,6 +77,38 @@ func (h *Handoff) WriteBrief(ctx context.Context, taskID, brief string) error {
 		return fmt.Errorf("handoff: escrever brief %s: %w", path, err)
 	}
 	return nil
+}
+
+// ReadBrief lê o conteúdo bruto de brief.md da tarefa.
+func (h *Handoff) ReadBrief(ctx context.Context, taskID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("handoff: ler brief: %w", err)
+	}
+	path, err := h.BriefPath(taskID)
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("handoff: ler brief %s: %w", path, err)
+	}
+	return string(raw), nil
+}
+
+// ReadRawReport lê o texto integral de report.md da tarefa.
+func (h *Handoff) ReadRawReport(ctx context.Context, taskID string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("handoff: ler report: %w", err)
+	}
+	path, err := h.ReportPath(taskID)
+	if err != nil {
+		return "", err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("handoff: ler report %s: %w", path, err)
+	}
+	return string(raw), nil
 }
 
 // ReadReport lê e interpreta report.md da tarefa.
@@ -96,17 +146,22 @@ func (h *Handoff) taskDir(taskID string) (string, error) {
 	return filepath.Join(h.root, ".valete", "tasks", taskID), nil
 }
 
-// parseReport extrai status e problemas (linhas "- ") do report.md.
+// parseReport extrai status e problemas do report.md, tolerando cercas de
+// código, aspas em status e bullets "-", "*" ou listas numeradas.
 func parseReport(raw []byte) (Report, error) {
 	text := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	lines := strings.Split(text, "\n")
+	lines := stripOuterFence(strings.Split(text, "\n"))
 
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+	start := 0
+	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
+		start++
+	}
+	if start >= len(lines) || strings.TrimSpace(lines[start]) != "---" {
 		return Report{}, fmt.Errorf("frontmatter ausente")
 	}
 
 	closing := -1
-	for i := 1; i < len(lines); i++ {
+	for i := start + 1; i < len(lines); i++ {
 		if strings.TrimSpace(lines[i]) == "---" {
 			closing = i
 			break
@@ -117,13 +172,13 @@ func parseReport(raw []byte) (Report, error) {
 	}
 
 	var rawStatus string
-	for _, line := range lines[1:closing] {
+	for _, line := range lines[start+1 : closing] {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
 		if strings.TrimSpace(key) == "status" {
-			rawStatus = strings.TrimSpace(value)
+			rawStatus = cleanStatus(value)
 		}
 	}
 
@@ -140,13 +195,56 @@ func parseReport(raw []byte) (Report, error) {
 	bodyLines := lines[closing+1:]
 	report.Body = strings.TrimSpace(strings.Join(bodyLines, "\n"))
 	for _, line := range bodyLines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "- ") {
-			continue
-		}
-		if problem := strings.TrimSpace(trimmed[2:]); problem != "" {
+		if problem, ok := extractListItem(line); ok {
 			report.Problems = append(report.Problems, problem)
 		}
 	}
 	return report, nil
+}
+
+func stripOuterFence(lines []string) []string {
+	first := 0
+	for first < len(lines) && strings.TrimSpace(lines[first]) == "" {
+		first++
+	}
+	if first >= len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[first]), "```") {
+		return lines
+	}
+	last := len(lines) - 1
+	for last > first && strings.TrimSpace(lines[last]) == "" {
+		last--
+	}
+	if last > first && strings.TrimSpace(lines[last]) == "```" {
+		return lines[first+1 : last]
+	}
+	return lines
+}
+
+func cleanStatus(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.Trim(s, `"'`)
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+func extractListItem(line string) (string, bool) {
+	trimmed := strings.TrimSpace(line)
+	for _, prefix := range []string{"- ", "* "} {
+		if strings.HasPrefix(trimmed, prefix) {
+			if item := strings.TrimSpace(trimmed[len(prefix):]); item != "" {
+				return item, true
+			}
+			return "", false
+		}
+	}
+	// Aceita listas numeradas simples como "1. problema" ou "1) problema".
+	i := 0
+	for i < len(trimmed) && trimmed[i] >= '0' && trimmed[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(trimmed) && (trimmed[i] == '.' || trimmed[i] == ')') && trimmed[i+1] == ' ' {
+		if item := strings.TrimSpace(trimmed[i+2:]); item != "" {
+			return item, true
+		}
+	}
+	return "", false
 }

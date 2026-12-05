@@ -38,6 +38,9 @@ func (e *PermissionDeniedError) Error() string {
 // Unwrap permite errors.Is(err, ErrPermissionDenied).
 func (e *PermissionDeniedError) Unwrap() error { return ErrPermissionDenied }
 
+// Permanent indica erro determinístico que não se resolve repetindo a chamada.
+func (e *PermissionDeniedError) Permanent() bool { return true }
+
 // truncateStderr limita o stderr exibido na mensagem de erro.
 func truncateStderr(s string) string {
 	const limit = 300
@@ -81,6 +84,24 @@ func (e *ConversationNotFoundError) Error() string {
 
 // Unwrap permite errors.Is(err, ErrConversationNotFound).
 func (e *ConversationNotFoundError) Unwrap() error { return ErrConversationNotFound }
+
+// ConversationNotFound sinaliza sessão inexistente para o orquestrador.
+func (e *ConversationNotFoundError) ConversationNotFound() bool { return true }
+
+// BinaryNotFoundError indica que o executável do agente não foi encontrado.
+type BinaryNotFoundError struct {
+	Bin string
+}
+
+func (e *BinaryNotFoundError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrBinaryNotFound, e.Bin)
+}
+
+// Unwrap permite errors.Is(err, ErrBinaryNotFound).
+func (e *BinaryNotFoundError) Unwrap() error { return ErrBinaryNotFound }
+
+// Permanent indica erro determinístico sem o binário instalado.
+func (e *BinaryNotFoundError) Permanent() bool { return true }
 
 // ResultError traduz um result terminal que não foi SUCCESS limpo.
 type ResultError struct {
@@ -175,7 +196,7 @@ func (a *Agent) startError(err error) error {
 		if bin == "" {
 			bin = "agy"
 		}
-		return fmt.Errorf("%w: %s", ErrBinaryNotFound, bin)
+		return &BinaryNotFoundError{Bin: bin}
 	}
 	return err
 }

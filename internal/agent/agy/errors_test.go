@@ -187,7 +187,26 @@ func TestSendBinaryNotFound(t *testing.T) {
 func TestInfoBinaryNotFound(t *testing.T) {
 	a := &Agent{runner: &fakeRunner{startErr: &exec.Error{Name: "agy", Err: exec.ErrNotFound}}}
 
-	if _, err := a.Info(context.Background()); !errors.Is(err, ErrBinaryNotFound) {
+	_, err := a.Info(context.Background())
+	if !errors.Is(err, ErrBinaryNotFound) {
 		t.Fatalf("errors.Is(%v, ErrBinaryNotFound) = false", err)
+	}
+	var perm interface{ Permanent() bool }
+	if !errors.As(err, &perm) || !perm.Permanent() {
+		t.Fatalf("erro %v deveria implementar Permanent() == true", err)
+	}
+}
+
+func TestPermissionDeniedIsPermanent(t *testing.T) {
+	err := &PermissionDeniedError{Actions: []string{"Bash"}}
+	if !err.Permanent() {
+		t.Fatal("PermissionDeniedError.Permanent() = false")
+	}
+}
+
+func TestConversationNotFoundMarker(t *testing.T) {
+	err := &ConversationNotFoundError{SessionID: "c1"}
+	if !err.ConversationNotFound() {
+		t.Fatal("ConversationNotFoundError.ConversationNotFound() = false")
 	}
 }
