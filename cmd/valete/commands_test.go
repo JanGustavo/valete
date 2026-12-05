@@ -174,9 +174,50 @@ func TestDoctorCommandOKAndFailure(t *testing.T) {
 	// Sem agy no PATH deve falhar com código 3 (exitAgentUnavailable).
 	failDeps := okDeps
 	failDeps.lookPath = func(string) (string, error) { return "", errors.New("not found") }
-	_, _, err = executeWithDeps(t, dir, failDeps, "doctor")
+	outFail, _, err := executeWithDeps(t, dir, failDeps, "doctor", "--json")
 	if err == nil || exitCodeFor(err) != exitAgentUnavailable {
 		t.Fatalf("err = %v (code %d), quer exitAgentUnavailable", err, exitCodeFor(err))
+	}
+	var failReport doctorReport
+	if err := json.Unmarshal([]byte(outFail), &failReport); err != nil {
+		t.Fatalf("json fail: %v", err)
+	}
+	foundCopilot := false
+	for _, c := range failReport.Checks {
+		if c.Name == "copilot" && c.Status == "ok" {
+			foundCopilot = true
+		}
+	}
+	if !foundCopilot {
+		t.Fatalf("doctor sem copilot deveria reportar ok opcional: %+v", failReport.Checks)
+	}
+
+	// Shim copilot-shim deve virar warn sem falhar doctor.OK.
+	shimDir := t.TempDir()
+	shimPath := filepath.Join(shimDir, "copilot")
+	if err := os.Symlink("/usr/share/code/bin/copilot-shim/copilot", shimPath); err == nil {
+		shimDeps := okDeps
+		shimDeps.lookPath = func(name string) (string, error) {
+			if name == "copilot" {
+				return shimPath, nil
+			}
+			return "/usr/bin/" + name, nil
+		}
+		shimOut, _, err := executeWithDeps(t, dir, shimDeps, "doctor", "--json")
+		if err != nil {
+			t.Fatalf("doctor com copilot-shim não deveria falhar: %v", err)
+		}
+		var shimRep doctorReport
+		_ = json.Unmarshal([]byte(shimOut), &shimRep)
+		var copilotCheck doctorCheck
+		for _, c := range shimRep.Checks {
+			if c.Name == "copilot" {
+				copilotCheck = c
+			}
+		}
+		if copilotCheck.Status != "warn" || !strings.Contains(copilotCheck.Detail, "copilot-shim") {
+			t.Fatalf("check copilot = %+v, quer warn com copilot-shim", copilotCheck)
+		}
 	}
 }
 

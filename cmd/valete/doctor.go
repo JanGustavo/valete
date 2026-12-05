@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"text/tabwriter"
 
@@ -141,7 +142,26 @@ func runDoctorChecks(ctx context.Context, dir, configPath string, deps cliDeps) 
 		checks = append(checks, doctorCheck{Name: "git", Status: "ok", Detail: "repositório git detectado"})
 	}
 
+	checks = append(checks, checkCopilotPresence(deps.lookPath))
+
 	return doctorReport{OK: ok, Checks: checks}
+}
+
+// checkCopilotPresence verifica apenas a existência no PATH sem executar o
+// binário (evita prompts interativos de shims e consumo de cota).
+func checkCopilotPresence(lookPath func(string) (string, error)) doctorCheck {
+	p, err := lookPath("copilot")
+	if err != nil {
+		return doctorCheck{Name: "copilot", Status: "ok", Detail: "opcional; não encontrado no PATH"}
+	}
+	if target, linkErr := os.Readlink(p); linkErr == nil && strings.Contains(target, "copilot-shim") {
+		return doctorCheck{
+			Name:   "copilot",
+			Status: "warn",
+			Detail: fmt.Sprintf("%s aponta para %s (shim instalador; CLI oficial não instalado)", p, target),
+		}
+	}
+	return doctorCheck{Name: "copilot", Status: "ok", Detail: fmt.Sprintf("%s (opcional; não executado)", p)}
 }
 
 func summarizeQuotaCheck(info agent.Info, warnPct int) doctorCheck {

@@ -81,6 +81,12 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 
 	usesAgy := devRole.name == "agy" || qaRole.name == "agy"
 	effectiveTimeout, raised := resolveTimeout(opts.timeout, usesAgy)
+	for _, roleTimeout := range []time.Duration{devRole.printTimeout, qaRole.printTimeout} {
+		if roleTimeout > effectiveTimeout {
+			effectiveTimeout = roleTimeout
+			raised = true
+		}
+	}
 	if raised {
 		fmt.Fprintf(errOut,
 			"aviso: --timeout %s é menor que o print-timeout do agy (%s); usando %s\n",
