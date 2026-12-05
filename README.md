@@ -68,6 +68,8 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 
 ```sh
 valete first-use                      # abre o guia visual interativo de primeiro uso (aliases: first_use, guia)
+valete configure                      # assistente interativo para criar/editar perfis (economico, desempenho...)
+valete profile [list|use|show|delete] # lista e alterna o perfil ativo em .valete/config.json
 valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
@@ -101,10 +103,31 @@ tmp=$(mktemp -d)
 ./valete logs --workdir "$tmp"
 ```
 
-## Configuração (`.valete/config.json`)
+## Configuração (`.valete/config.json`) e Perfis
 
-Você pode fixar modelos, esforços, timeouts, permissões e presets por projeto em
-`.valete/config.json`:
+Crie perfis nomeados sem editar JSON manualmente usando o assistente interativo:
+
+```sh
+valete configure
+```
+
+Ou via flags (por exemplo, criando um perfil econômico e outro de desempenho):
+
+```sh
+valete configure --profile economico  --dev agy --qa agy --dev-model gemini-4-hydrogen-low  --qa-model gemini-4-hydrogen-low  --dev-effort low
+valete configure --profile desempenho --dev agy --qa agy --dev-model claude-opus-5-5-high   --qa-model claude-sonnet-5-5-high --dev-effort high --activate=false
+```
+
+Liste e alterne perfis com `valete profile`:
+
+```sh
+valete profile                 # lista perfis e marca o ativo (*)
+valete profile use desempenho  # torna "desempenho" o perfil padrão
+valete profile show economico  # inspeciona a configuração efetiva
+valete run --profile economico --goal "criar parser"   # sobrescreve só nesta execução
+```
+
+Você também pode editar `.valete/config.json` diretamente:
 
 ```json
 {

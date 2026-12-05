@@ -71,9 +71,18 @@ valete resume <task-id> --allow "go mod tidy"
 
 > **Atenção:** `--allow "go"` libera o toolchain Go inteiro (incluindo rede). Prefira regras específicas como `--allow "go mod tidy"`.
 
-## 5. Automatize com `.valete/config.json`
+## 5. Automatize com `valete configure` e `valete profile`
 
-Para não repetir flags toda vez, crie `.valete/config.json` na raiz do projeto:
+Sem editar JSON na mão, você pode criar perfis nomeados (como `economico` e `desempenho`) e alternar entre eles:
+
+```sh
+valete configure                    # assistente interativo (escolhe modelo e esforço)
+valete profile                      # lista perfis salvos
+valete profile use desempenho       # alterna o perfil padrão ativo
+valete run --profile economico --tui --goal "sua tarefa aqui"
+```
+
+O comando grava `.valete/config.json` na raiz do projeto:
 
 ```json
 {

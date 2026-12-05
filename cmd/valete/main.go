@@ -95,8 +95,11 @@ func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
 Configuração opcional por projeto em .valete/config.json (papéis, presets, cota e --allow).
 Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.
 
-Primeira vez usando o Valete? Rode: valete first-use`,
+Primeira vez usando o Valete? Rode: valete first-use
+Para criar e alternar perfis (economico, desempenho...): valete configure | valete profile`,
 		Example: `  valete first-use
+  valete configure
+  valete profile use desempenho
   valete doctor
   valete models
   valete run --goal "criar parser" --tui
@@ -109,6 +112,8 @@ Primeira vez usando o Valete? Rode: valete first-use`,
 	root.AddCommand(
 		newRunCmd(dir, deps),
 		newResumeCmd(dir, deps),
+		newConfigureCmd(dir, deps),
+		newProfileCmd(dir),
 		newStatusCmd(dir),
 		newModelsCmd(dir, deps),
 		newDoctorCmd(dir, deps),

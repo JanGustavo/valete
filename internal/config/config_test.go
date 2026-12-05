@@ -151,3 +151,69 @@ func TestLoadUnreadableFileErrors(t *testing.T) {
 		t.Fatal("erro esperado para arquivo sem permissão de leitura")
 	}
 }
+
+func TestSaveAndProfileLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	path := DefaultPath(dir)
+
+	cfg := Config{QuotaWarnPct: DefaultQuotaWarnPct}
+	if err := cfg.SetPreset("economico", Preset{
+		Dev: RoleConfig{Agent: "agy", Model: "gemini-4-hydrogen-low", Effort: "low"},
+		QA:  RoleConfig{Agent: "agy", Model: "gemini-4-hydrogen-low", Effort: "low"},
+	}, true); err != nil {
+		t.Fatalf("SetPreset economico: %v", err)
+	}
+	if err := cfg.SetPreset("desempenho", Preset{
+		Dev: RoleConfig{Agent: "agy", Model: "claude-opus-5-5-high", Effort: "high"},
+		QA:  RoleConfig{Agent: "agy", Model: "claude-sonnet-5-5-high", Effort: "high"},
+	}, false); err != nil {
+		t.Fatalf("SetPreset desempenho: %v", err)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	loaded, found, err := Load("", dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if found != path {
+		t.Fatalf("found = %q, quer %q", found, path)
+	}
+	if loaded.DefaultPreset != "economico" {
+		t.Fatalf("DefaultPreset = %q, quer economico", loaded.DefaultPreset)
+	}
+	if got := loaded.PresetNames(); !reflect.DeepEqual(got, []string{"desempenho", "economico"}) {
+		t.Fatalf("PresetNames = %v", got)
+	}
+
+	// Alterna para desempenho e regrava.
+	if err := loaded.UsePreset("desempenho"); err != nil {
+		t.Fatalf("UsePreset: %v", err)
+	}
+	if err := Save(path, loaded); err != nil {
+		t.Fatalf("Save after UsePreset: %v", err)
+	}
+	loaded2, _, err := Load("", dir)
+	if err != nil {
+		t.Fatalf("Load 2: %v", err)
+	}
+	dev, qa, _, err := loaded2.Resolve("")
+	if err != nil {
+		t.Fatalf("Resolve ativo: %v", err)
+	}
+	if dev.Model != "claude-opus-5-5-high" || qa.Model != "claude-sonnet-5-5-high" || dev.Effort != "high" {
+		t.Fatalf("dev/qa resolvidos = %+v / %+v", dev, qa)
+	}
+
+	// Remove o perfil ativo e confirma limpeza de DefaultPreset.
+	if err := loaded2.DeletePreset("desempenho"); err != nil {
+		t.Fatalf("DeletePreset: %v", err)
+	}
+	if loaded2.DefaultPreset != "" {
+		t.Fatalf("DefaultPreset deveria ser limpo ao remover ativo, got %q", loaded2.DefaultPreset)
+	}
+	if err := loaded2.UsePreset("inexistente"); err == nil {
+		t.Fatal("erro esperado ao ativar perfil inexistente")
+	}
+}

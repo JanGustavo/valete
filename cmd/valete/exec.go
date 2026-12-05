@@ -26,6 +26,7 @@ type execOptions struct {
 	logDir         string
 	configPath     string
 	preset         string
+	profile        string
 	goal           string
 	resumeTaskID   string
 	maxAttempts    int
@@ -61,7 +62,14 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	if err != nil {
 		return withExitCode(exitUsage, fmt.Errorf("%s: %w", opts.cmdName, err))
 	}
-	devCfg, qaCfg, warnPct, err := cfg.Resolve(opts.preset)
+	presetName := opts.preset
+	if opts.profile != "" {
+		if presetName != "" && presetName != opts.profile {
+			return withExitCode(exitUsage, fmt.Errorf("%s: --preset (%q) e --profile (%q) conflitam; use apenas um", opts.cmdName, presetName, opts.profile))
+		}
+		presetName = opts.profile
+	}
+	devCfg, qaCfg, warnPct, err := cfg.Resolve(presetName)
 	if err != nil {
 		return withExitCode(exitUsage, fmt.Errorf("%s: %w", opts.cmdName, err))
 	}

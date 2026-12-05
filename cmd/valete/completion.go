@@ -22,6 +22,9 @@ func registerExecCompletions(cmd *cobra.Command, dir string, deps cliDeps) {
 	_ = cmd.RegisterFlagCompletionFunc("preset", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return completePresets(cmd, dir, toComplete)
 	})
+	_ = cmd.RegisterFlagCompletionFunc("profile", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completePresets(cmd, dir, toComplete)
+	})
 	modelCompleter := func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return completeModels(cmd, dir, deps, toComplete)
 	}

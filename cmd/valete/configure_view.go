@@ -1,0 +1,207 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+)
+
+var (
+	cfgRed     = lipgloss.Color("#C8102E")
+	cfgRedSoft = lipgloss.Color("#FF6B7D")
+	cfgCream   = lipgloss.Color("#F5F0E6")
+	cfgInk     = lipgloss.Color("#1A1A1A")
+	cfgCard    = lipgloss.Color("#222026")
+	cfgBorder  = lipgloss.Color("#3D3742")
+	cfgMuted   = lipgloss.Color("#9C9488")
+	cfgCyan    = lipgloss.Color("#38BDF8")
+	cfgGold    = lipgloss.Color("#FBBF24")
+	cfgGreen   = lipgloss.Color("#4ADE80")
+)
+
+func (m configureModel) View() string {
+	outerW := m.width
+	if outerW <= 0 {
+		outerW = 92
+	}
+	cardW := outerW - 6
+	if cardW < 48 {
+		cardW = 48
+	}
+	if cardW > 100 {
+		cardW = 100
+	}
+
+	left := "♦ VALETE — CONFIGURAÇÃO DE PERFIL ♣"
+	right := fmt.Sprintf("passo %d/9", int(m.step)+1)
+	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
+	header := lipgloss.NewStyle().
+		Background(cfgRed).
+		Foreground(cfgCream).
+		Bold(true).
+		Padding(0, 1).
+		Width(outerW).
+		Render(left + strings.Repeat(" ", gap) + right)
+
+	body := m.renderStepBody(cardW - 4)
+	if m.errMsg != "" {
+		body += "\n\n" + lipgloss.NewStyle().Foreground(cfgRedSoft).Background(cfgCard).Bold(true).Render("✕ "+m.errMsg)
+	}
+
+	card := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(cfgRed).
+		BorderBackground(cfgInk).
+		Background(cfgCard).
+		Foreground(cfgCream).
+		Padding(1, 2).
+		Width(cardW).
+		Render(body)
+
+	centered := lipgloss.PlaceHorizontal(outerW, lipgloss.Center, card, lipgloss.WithWhitespaceBackground(cfgInk))
+	footer := lipgloss.NewStyle().
+		Background(cfgCard).
+		Foreground(cfgMuted).
+		Padding(0, 1).
+		Width(outerW).
+		Render("↑/↓ selecionar • Enter confirmar • Ctrl+B voltar • Esc cancelar")
+
+	full := lipgloss.NewStyle().
+		Background(cfgInk).
+		Foreground(cfgCream).
+		Render(header + "\n\n" + centered + "\n\n" + footer)
+
+	if m.width > 0 && m.height > 0 {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, full, lipgloss.WithWhitespaceBackground(cfgInk))
+	}
+	return full
+}
+
+func (m configureModel) renderStepBody(innerW int) string {
+	titleSt := lipgloss.NewStyle().Foreground(cfgGold).Background(cfgCard).Bold(true)
+	hintSt := lipgloss.NewStyle().Foreground(cfgMuted).Background(cfgCard)
+	valSt := lipgloss.NewStyle().Foreground(cfgCyan).Background(cfgCard).Bold(true)
+
+	switch m.step {
+	case stepProfileName:
+		return strings.Join([]string{
+			titleSt.Render("Nome do perfil"),
+			hintSt.Render("Crie perfis como 'economico' ou 'desempenho' (vazio salva na raiz dev/qa)."),
+			"",
+			valSt.Render("> " + m.textInput + "█"),
+		}, "\n")
+	case stepDevAgent:
+		return titleSt.Render("Agente para DEV (♥)") + "\n\n" +
+			renderChoiceList([]string{"agy — Antigravity CLI (modelos reais)", "fake — Simulado local (sem cota)"}, m.cursor, innerW)
+	case stepQAAgent:
+		return titleSt.Render("Agente para QA (♠)") + "\n\n" +
+			renderChoiceList([]string{"agy — Antigravity CLI (modelos reais)", "fake — Simulado local (sem cota)"}, m.cursor, innerW)
+	case stepDevModel, stepQAModel:
+		role := "DEV (♥)"
+		if m.step == stepQAModel {
+			role = "QA (♠)"
+		}
+		if len(m.models) == 0 {
+			return strings.Join([]string{
+				titleSt.Render("Modelo para " + role),
+				hintSt.Render("Catálogo de modelos indisponível; digite o ID manualmente (ex.: gemini-4-hydrogen-low)."),
+				"",
+				valSt.Render("> " + m.textInput + "█"),
+			}, "\n")
+		}
+		items := m.modelOptions(m.step == stepQAModel)
+		labels := make([]string, len(items))
+		for i, it := range items {
+			labels[i] = it.label
+		}
+		return strings.Join([]string{
+			titleSt.Render("Modelo para " + role),
+			hintSt.Render("Digite para filtrar (ex.: low, high, opus, neon): ") + valSt.Render(m.filter),
+			"",
+			renderScrollableChoiceList(labels, m.cursor, innerW, 10),
+		}, "\n")
+	case stepDevEffort, stepQAEffort:
+		role := "DEV (♥)"
+		if m.step == stepQAEffort {
+			role = "QA (♠)"
+		}
+		opts := []string{
+			"(padrão embutido no modelo)",
+			"low", "medium", "high", "xhigh", "max",
+		}
+		return titleSt.Render("Esforço para "+role) + "\n\n" + renderChoiceList(opts, m.cursor, innerW)
+	case stepActivate:
+		opts := []string{
+			fmt.Sprintf("Sim — ativar %q como perfil padrão", m.profileName),
+			"Não — apenas salvar para alternar com `valete profile use`",
+		}
+		return titleSt.Render("Ativar perfil?") + "\n\n" + renderChoiceList(opts, m.cursor, innerW)
+	case stepConfirm:
+		profileLabel := m.profileName
+		if profileLabel == "" {
+			profileLabel = "(raiz dev/qa)"
+		}
+		activeStr := "não"
+		if m.activate && m.profileName != "" {
+			activeStr = "sim (default_preset)"
+		}
+		greenSt := lipgloss.NewStyle().Foreground(cfgGreen).Background(cfgCard).Bold(true)
+		return strings.Join([]string{
+			titleSt.Render("Confirmar configuração"),
+			hintSt.Render("Arquivo: ") + valSt.Render(m.targetPath),
+			"",
+			fmt.Sprintf("%s %s", hintSt.Render("Perfil:"), valSt.Render(profileLabel)),
+			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("Dev (♥):"), valSt.Render(m.devAgent), valSt.Render(emptyDash(m.devModel)), valSt.Render(emptyDash(m.devEffort))),
+			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("QA  (♠):"), valSt.Render(m.qaAgent), valSt.Render(emptyDash(m.qaModel)), valSt.Render(emptyDash(m.qaEffort))),
+			fmt.Sprintf("%s %s", hintSt.Render("Ativar:"), valSt.Render(activeStr)),
+			"",
+			greenSt.Render("Pressione Enter para salvar"),
+		}, "\n")
+	}
+	return ""
+}
+
+func renderChoiceList(options []string, cursor, innerW int) string {
+	return renderScrollableChoiceList(options, cursor, innerW, len(options))
+}
+
+func renderScrollableChoiceList(options []string, cursor, innerW, maxVisible int) string {
+	if len(options) == 0 {
+		return lipgloss.NewStyle().Foreground(cfgMuted).Background(cfgCard).Render("  (nenhuma opção)")
+	}
+	start := 0
+	if len(options) > maxVisible {
+		if cursor >= maxVisible {
+			start = cursor - maxVisible + 1
+		}
+	}
+	end := min(len(options), start+maxVisible)
+
+	var lines []string
+	for i := start; i < end; i++ {
+		prefix := "  "
+		st := lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard)
+		if i == cursor {
+			prefix = "▸ "
+			st = lipgloss.NewStyle().Foreground(cfgGold).Background(cfgCard).Bold(true)
+		}
+		lines = append(lines, st.Render(truncateText(prefix+options[i], innerW)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func emptyDash(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return "—"
+	}
+	return s
+}
+
+func truncateText(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit || limit <= 1 {
+		return s
+	}
+	return string(r[:limit-1]) + "…"
+}

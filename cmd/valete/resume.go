@@ -68,6 +68,7 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.copyResult, "copy", false, "copia o resultado final para o clipboard")
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "caminho do config.json")
 	cmd.Flags().StringVar(&opts.preset, "preset", "", "preset definido em .valete/config.json")
+	cmd.Flags().StringVar(&opts.profile, "profile", "", "perfil salvo em .valete/config.json (sinônimo de --preset)")
 	cmd.Flags().StringVar(&opts.devName, "dev", "", "agente Dev: fake|agy (padrão: preserva tarefa/config)")
 	cmd.Flags().StringVar(&opts.qaName, "qa", "", "agente QA: fake|agy (padrão: preserva tarefa/config)")
 	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do agy para o Dev")
