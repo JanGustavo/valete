@@ -5,6 +5,7 @@
 .valete/tasks/
 .valete/logs/
 .valete/state.json
+.valete/state.json.lock
 .valete/worktrees/
 
 # Arquivos temporários e cobertura
