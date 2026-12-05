@@ -110,126 +110,67 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 			"\x1b[31maviso: --skip-permissions habilita --dangerously-skip-permissions: o agente executará comandos sem confirmação\x1b[0m\n")
 	}
 
-	if usesAgy {
-		insp := deps.newInspector(opts.workDir)
-		if devRole.name == "agy" {
-			resolved, err := validateAndResolveModel(ctx, insp, "dev", devRole.model, devRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
-			if err != nil {
-				return fmt.Errorf("%s: %w", opts.cmdName, err)
-			}
-			devRole = applyResolvedModel(devRole, resolved)
-		}
-		if qaRole.name == "agy" {
-			resolved, err := validateAndResolveModel(ctx, insp, "qa", qaRole.model, qaRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
-			if err != nil {
-				return fmt.Errorf("%s: %w", opts.cmdName, err)
-			}
-			qaRole = applyResolvedModel(qaRole, resolved)
-		}
-	}
-
-	dev, err := buildAgent(devRole)
-	if err != nil {
-		return fmt.Errorf("%s: %w", opts.cmdName, err)
-	}
-	qa, err := buildAgent(qaRole)
-	if err != nil {
-		return fmt.Errorf("%s: %w", opts.cmdName, err)
-	}
-	if qaRole.name == "fake" {
-		qa = &fakeQA{Agent: qa, root: opts.workDir}
-	}
-
-	h := handoff.New(opts.workDir)
-	var diffSnapshot func(context.Context) string
-	if !opts.noDiff {
-		diffSnapshot = orchestrator.GitDiffSnapshot(opts.workDir)
-	}
-	o := &orchestrator.Orchestrator{
-		Dev:          dev,
-		QA:           qa,
-		Store:        state.NewFileStore(opts.dir),
-		Handoff:      h,
-		MaxAttempts:  opts.maxAttempts,
-		Timeout:      effectiveTimeout,
-		LogDir:       opts.logDir,
-		DiffSnapshot: diffSnapshot,
-		Meta: orchestrator.TaskMeta{
-			WorkDir:  opts.workDir,
-			DevAgent: devRole.name,
-			QAAgent:  qaRole.name,
-			DevModel: devRole.model,
-			QAModel:  qaRole.model,
-		},
-	}
-
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var events <-chan orchestrator.Event
-	if opts.resumeTaskID != "" {
-		events, err = o.Resume(runCtx, opts.resumeTaskID)
-	} else {
-		events, err = o.Run(runCtx, opts.goal)
+	if opts.useTUI {
+		boot := &tuiSessionBootstrapper{
+			opts:    opts,
+			devRole: devRole,
+			qaRole:  qaRole,
+			deps:    deps,
+			warnPct: warnPct,
+		}
+		return runWithTUI(runCtx, cancel, devRole, qaRole, opts.cmdName, opts.goal, opts.resumeTaskID, opts.workDir, handoff.New(opts.workDir), boot, deps, opts.copyResult, out, errOut)
 	}
+
+	prep, err := prepareExecution(runCtx, opts, devRole, qaRole, deps, warnPct)
 	if err != nil {
 		return fmt.Errorf("%s: %w", opts.cmdName, err)
 	}
-
-	if opts.useTUI {
-		starter := &tuiTaskStarter{o: o}
-		return runWithTUI(runCtx, cancel, dev, qa, opts.cmdName, opts.goal, opts.resumeTaskID, opts.workDir, h, starter, events, deps, opts.copyResult, out, errOut)
+	for _, w := range prep.warnings {
+		fmt.Fprintln(errOut, w)
 	}
-	return streamEvents(ctx, out, errOut, events, opts, h, deps)
+	return streamEvents(ctx, out, errOut, prep.events, opts, prep.orch.Handoff.(*handoff.Handoff), deps)
 }
 
 func runWithTUI(
 	ctx context.Context,
 	cancel context.CancelFunc,
-	dev, qa agent.Agent,
+	devRole, qaRole roleOptions,
 	cmdName, goal, taskID, workDir string,
 	h *handoff.Handoff,
-	starter *tuiTaskStarter,
-	events <-chan orchestrator.Event,
+	boot *tuiSessionBootstrapper,
 	deps cliDeps,
 	copyResult bool,
 	out, errOut io.Writer,
 ) error {
-	devInfo, err := dev.Info(ctx)
-	if err != nil {
-		fmt.Fprintf(errOut, "aviso: consultar info do dev: %v\n", err)
-	}
-	qaInfo, err := qa.Info(ctx)
-	if err != nil {
-		fmt.Fprintf(errOut, "aviso: consultar info do qa: %v\n", err)
-	}
-
 	var changesReader tui.ChangesReader
 	if workDir != "" {
 		changesReader = gitChangesReader{workDir: workDir}
 	}
 
 	res, runErr := tui.Run(ctx, tui.Config{
-		DevName:       dev.Name(),
-		QAName:        qa.Name(),
-		DevInfo:       devInfo,
-		QAInfo:        qaInfo,
+		DevName: devRole.name,
+		QAName:  qaRole.name,
+		DevInfo: agent.Info{
+			Model:  devRole.model,
+			Effort: firstNonEmpty(devRole.effort, agy.ModelEffort(devRole.model)),
+		},
+		QAInfo: agent.Info{
+			Model:  qaRole.model,
+			Effort: firstNonEmpty(qaRole.effort, agy.ModelEffort(qaRole.model)),
+		},
 		Goal:          goal,
 		TaskID:        taskID,
-		Events:        events,
 		Clipboard:     deps.newCopier(),
 		ReportReader:  h,
 		ChangesReader: changesReader,
-		Starter:       starter,
+		Bootstrapper:  boot,
 		RunCtx:        ctx,
 	})
 	cancel()
-	if starter != nil {
-		starter.drainAll(events)
-	} else {
-		for range events {
-		}
-	}
+	boot.drainAll()
 
 	if res.TaskID != "" {
 		taskID = res.TaskID

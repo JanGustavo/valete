@@ -593,3 +593,83 @@ func TestPromptFollowUpStartsNewCycle(t *testing.T) {
 		t.Fatal("deveria retornar cmd para aguardar eventos do novo canal")
 	}
 }
+
+func TestGlobalPageScrollKeepsHeaderAndPromptReachable(t *testing.T) {
+	var diffLines strings.Builder
+	for i := 0; i < 30; i++ {
+		diffLines.WriteString("+ linha alterada número exemplo\n")
+	}
+	starter := &fakeStarter{nextCh: make(chan orchestrator.Event)}
+	m := NewModel(Config{
+		DevName: "agy",
+		QAName:  "agy",
+		Goal:    "testar scroll global",
+		Events:  make(chan orchestrator.Event),
+		Starter: starter,
+	})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 96, Height: 22})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+	m, _ = update(t, m, eventsClosedMsg{})
+	m, _ = update(t, m, changesLoadedMsg{text: diffLines.String()})
+
+	// Cabeçalho deve permanecer sempre no topo mesmo com conteúdo maior que Height=22.
+	if view := m.View(); !strings.Contains(view, "♦ VALETE ♣") || !strings.Contains(view, "↕ ") {
+		t.Fatalf("esperava cabeçalho fixo e indicador de scroll:\n%s", view)
+	}
+	if m.maxPageScroll() == 0 {
+		t.Fatal("esperava maxPageScroll > 0 em tela baixa")
+	}
+
+	// Pressionar 'i' foca novo prompt e rola até deixá-lo visível na janela.
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if view := m.View(); !strings.Contains(view, "NOVO PROMPT") {
+		t.Fatalf("esperava caixa NOVO PROMPT visível após 'i':\n%s", view)
+	}
+	// Roda do mouse para cima e tecla 'up' dentro do input rolam para cima.
+	before := m.pageScroll
+	m, _ = update(t, m, tea.MouseMsg{Button: tea.MouseButtonWheelUp})
+	if m.pageScroll >= before {
+		t.Fatalf("scroll com mouse wheel up não diminuiu: before=%d after=%d", before, m.pageScroll)
+	}
+}
+
+type fakeBootstrapper struct {
+	res InitResult
+	err error
+}
+
+func (f fakeBootstrapper) Bootstrap(_ context.Context) (InitResult, error) {
+	return f.res, f.err
+}
+
+func TestBootstrapperOpensImmediatelyAndStartsRun(t *testing.T) {
+	ch := make(chan orchestrator.Event, 1)
+	m := NewModel(Config{
+		DevName: "agy",
+		QAName:  "agy",
+		Goal:    "tarefa rápida",
+		Bootstrapper: fakeBootstrapper{res: InitResult{
+			DevName: "agy",
+			QAName:  "agy",
+			DevInfo: agent.Info{Model: "gemini-4-hydrogen-medium", Effort: "medium"},
+			Events:  ch,
+		}},
+	})
+	if !m.booting {
+		t.Fatal("esperava m.booting = true inicialmente")
+	}
+	if view := m.View(); !strings.Contains(view, "PREPARANDO") || !strings.Contains(view, "Inicializando modelos") {
+		t.Fatalf("esperava estado inicial PREPARANDO:\n%s", view)
+	}
+	batch, ok := m.Init()().(tea.BatchMsg)
+	if !ok || len(batch) == 0 {
+		t.Fatalf("Init() = %T", m.Init()())
+	}
+	m, nextCmd := update(t, m, batch[0]())
+	if m.booting {
+		t.Fatal("m.booting deveria ser false após bootstrapDoneMsg")
+	}
+	if m.cards[0].info.Model != "gemini-4-hydrogen-medium" || nextCmd == nil {
+		t.Fatalf("info ou próximo comando não configurados: %+v", m.cards[0].info)
+	}
+}

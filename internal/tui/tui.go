@@ -45,6 +45,22 @@ type TaskStarter interface {
 	Start(ctx context.Context, goal string) (<-chan orchestrator.Event, error)
 }
 
+// InitResult contém os dados carregados ao inicializar o painel em background.
+type InitResult struct {
+	DevName  string
+	QAName   string
+	DevInfo  agent.Info
+	QAInfo   agent.Info
+	Events   <-chan orchestrator.Event
+	Starter  TaskStarter
+	Warnings []string
+}
+
+// Bootstrapper prepara os agentes e inicia o ciclo após a abertura imediata da TUI.
+type Bootstrapper interface {
+	Bootstrap(ctx context.Context) (InitResult, error)
+}
+
 // Config alimenta o painel.
 type Config struct {
 	DevName       string
@@ -58,6 +74,7 @@ type Config struct {
 	ReportReader  ReportReader
 	ChangesReader ChangesReader
 	Starter       TaskStarter
+	Bootstrapper  Bootstrapper
 	RunCtx        context.Context
 }
 
@@ -100,11 +117,14 @@ type Model struct {
 	reportReader  ReportReader
 	changesReader ChangesReader
 	starter       TaskStarter
+	bootstrapper  Bootstrapper
 	runCtx        context.Context
+	booting       bool
+	bootErr       error
 	finished      bool
 	changes       string
 	reportSummary string
-	changesScroll int
+	pageScroll    int
 	inputActive   bool
 	inputText     string
 	toast         string
@@ -148,7 +168,9 @@ func NewModel(cfg Config) Model {
 		reportReader:  cfg.ReportReader,
 		changesReader: cfg.ChangesReader,
 		starter:       cfg.Starter,
+		bootstrapper:  cfg.Bootstrapper,
 		runCtx:        cfg.RunCtx,
+		booting:       cfg.Bootstrapper != nil && cfg.Events == nil,
 	}
 }
 
@@ -158,17 +180,29 @@ func (m Model) FinalStatus() state.Status { return m.status }
 // TaskID devolve o ID capturado da tarefa corrente.
 func (m Model) TaskID() string { return m.taskID }
 
-// Init inicia a escuta de eventos e o relógio do painel.
+// Init inicia a escuta de eventos (ou bootstrap assíncrono) e o relógio do painel.
 func (m Model) Init() tea.Cmd {
+	if m.bootstrapper != nil && m.events == nil {
+		return tea.Batch(m.bootstrapCmd(), tick())
+	}
 	return tea.Batch(waitForEvent(m.events), tick())
 }
 
-// Update trata teclas, redimensionamento e eventos do orquestrador.
+// Update trata teclas, mouse, redimensionamento e eventos do orquestrador.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.scrollBy(0)
+		return m, nil
+	case tea.MouseMsg:
+		switch msg.Button {
+		case tea.MouseButtonWheelUp:
+			m.scrollBy(-3)
+		case tea.MouseButtonWheelDown:
+			m.scrollBy(3)
+		}
 		return m, nil
 	case tea.KeyMsg:
 		if m.inputActive {
@@ -182,30 +216,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "right", "l", "tab":
 			m.cursor = (m.cursor + 1) % len(m.cards)
 		case "up", "k":
-			if m.changesScroll > 0 {
-				m.changesScroll--
-			}
+			m.scrollBy(-1)
 		case "down", "j":
-			_, totalW, _, _ := m.layoutWidths()
-			if m.changesScroll < m.maxChangesScroll(totalW) {
-				m.changesScroll++
-			}
-		case "pgup":
-			m.changesScroll = max(0, m.changesScroll-m.changesMaxRows())
-		case "pgdown":
-			_, totalW, _, _ := m.layoutWidths()
-			m.changesScroll = min(m.maxChangesScroll(totalW), m.changesScroll+m.changesMaxRows())
+			m.scrollBy(1)
+		case "pgup", "ctrl+u":
+			m.scrollBy(-m.viewportStep())
+		case "pgdown", "ctrl+d":
+			m.scrollBy(m.viewportStep())
+		case "home", "g":
+			m.pageScroll = 0
+		case "end", "G":
+			m.scrollToBottom()
 		case "enter":
 			m.cards[m.cursor].expanded = !m.cards[m.cursor].expanded
+			m.scrollBy(0)
 		case "a", "e":
 			expand := !m.allExpanded()
 			for _, c := range m.cards {
 				c.expanded = expand
 			}
+			m.scrollBy(0)
 		case "i", "n", "/":
 			if m.finished && m.starter != nil {
 				m.inputActive = true
 				m.inputText = ""
+				m.scrollToBottom()
 			}
 		case "y":
 			return m, m.copySelectedCardCmd()
@@ -213,6 +248,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.copyReportCmd()
 		}
 		return m, nil
+	case bootstrapDoneMsg:
+		m.booting = false
+		if msg.err != nil {
+			m.bootErr = msg.err
+			return m, tea.Quit
+		}
+		if msg.res.DevName != "" {
+			m.cards[0].name = msg.res.DevName
+		}
+		if msg.res.QAName != "" {
+			m.cards[1].name = msg.res.QAName
+		}
+		m.cards[0].info = msg.res.DevInfo
+		m.cards[1].info = msg.res.QAInfo
+		m.events = msg.res.Events
+		if msg.res.Starter != nil {
+			m.starter = msg.res.Starter
+		}
+		if len(msg.res.Warnings) > 0 {
+			m.toast = msg.res.Warnings[0]
+			m.toastTTL = toastTicks
+		}
+		if m.events == nil {
+			m.finished = true
+			return m, nil
+		}
+		return m, waitForEvent(m.events)
 	case eventMsg:
 		m.apply(msg.ev)
 		return m, waitForEvent(m.events)
@@ -225,11 +287,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.changes = msg.text
 		}
+		m.scrollBy(0)
 		return m, nil
 	case reportLoadedMsg:
 		if msg.err == nil {
 			m.reportSummary = msg.text
 		}
+		m.scrollBy(0)
 		return m, nil
 	case taskStartedMsg:
 		if msg.err != nil {
@@ -269,6 +333,18 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.inputActive = false
 		return m, nil
+	case "up":
+		m.scrollBy(-3)
+		return m, nil
+	case "down":
+		m.scrollBy(3)
+		return m, nil
+	case "pgup":
+		m.scrollBy(-m.viewportStep())
+		return m, nil
+	case "pgdown":
+		m.scrollBy(m.viewportStep())
+		return m, nil
 	case "backspace":
 		m.inputText = trimLastRune(m.inputText)
 		return m, nil
@@ -305,12 +381,20 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 	if cfg.RunCtx == nil {
 		cfg.RunCtx = ctx
 	}
-	program := tea.NewProgram(NewModel(cfg), tea.WithContext(ctx), tea.WithAltScreen())
+	program := tea.NewProgram(
+		NewModel(cfg),
+		tea.WithContext(ctx),
+		tea.WithAltScreen(),
+		tea.WithMouseCellMotion(),
+	)
 	final, err := program.Run()
 	if err != nil {
 		return Result{}, fmt.Errorf("tui: executar painel: %w", err)
 	}
 	if model, ok := final.(Model); ok {
+		if model.bootErr != nil {
+			return Result{}, model.bootErr
+		}
 		return Result{TaskID: model.taskID, Status: model.status}, model.failureError()
 	}
 	return Result{}, nil

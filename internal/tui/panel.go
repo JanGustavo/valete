@@ -15,6 +15,8 @@ import (
 	"github.com/jangustavo/valete/internal/state"
 )
 
+const maxChangesRenderLines = 45
+
 type changesLoadedMsg struct {
 	text string
 	err  error
@@ -29,6 +31,23 @@ type taskStartedMsg struct {
 	goal   string
 	events <-chan orchestrator.Event
 	err    error
+}
+
+type bootstrapDoneMsg struct {
+	res InitResult
+	err error
+}
+
+func (m Model) bootstrapCmd() tea.Cmd {
+	boot := m.bootstrapper
+	ctx := m.runCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return func() tea.Msg {
+		res, err := boot.Bootstrap(ctx)
+		return bootstrapDoneMsg{res: res, err: err}
+	}
 }
 
 func (m Model) loadChangesCmd() tea.Cmd {
@@ -85,7 +104,7 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 	m.finished = false
 	m.changes = ""
 	m.reportSummary = ""
-	m.changesScroll = 0
+	m.pageScroll = 0
 	m.inputActive = false
 	m.inputText = ""
 	for _, c := range m.cards {
@@ -100,43 +119,41 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 }
 
 func (m Model) renderChangesBox(totalW int) string {
-	innerW := max(20, totalW-4)
+	innerW := max(20, totalW-2)
 	title := lipgloss.NewStyle().
 		Foreground(colorCyan).
 		Background(colorSurface).
 		Bold(true).
+		Width(innerW).
 		Render("✦ MUDANÇAS E RESULTADO")
 
 	var rawLines []string
 	if m.changes != "" {
-		rawLines = append(rawLines, strings.Split(strings.ReplaceAll(m.changes, "\r\n", "\n"), "\n")...)
+		rawLines = strings.Split(strings.ReplaceAll(m.changes, "\r\n", "\n"), "\n")
 	} else if m.reportSummary != "" {
-		rawLines = append(rawLines, strings.Split(strings.ReplaceAll(m.reportSummary, "\r\n", "\n"), "\n")...)
+		rawLines = strings.Split(strings.ReplaceAll(m.reportSummary, "\r\n", "\n"), "\n")
 	} else {
-		rawLines = append(rawLines, "Nenhuma alteração detectada no diretório de trabalho.")
+		rawLines = []string{"Nenhuma alteração detectada no diretório de trabalho."}
 	}
 
 	wrapped := make([]string, 0, len(rawLines))
 	for _, line := range rawLines {
 		clean := strings.ReplaceAll(line, "\t", "  ")
 		for _, part := range wrapPlainText(clean, innerW) {
-			wrapped = append(wrapped, styleDiffLine(part))
+			wrapped = append(wrapped, styleDiffLine(part, innerW))
+			if len(wrapped) >= maxChangesRenderLines {
+				break
+			}
+		}
+		if len(wrapped) >= maxChangesRenderLines {
+			break
 		}
 	}
 
-	maxRows := m.changesMaxRows()
-	start := min(m.changesScroll, max(0, len(wrapped)-maxRows))
-	end := min(len(wrapped), start+maxRows)
-	visible := wrapped[start:end]
-
 	var body strings.Builder
 	body.WriteString(title)
-	if len(wrapped) > maxRows {
-		scrollInfo := labelStyle.Render(fmt.Sprintf("  (%d-%d de %d • ↑/↓)", start+1, end, len(wrapped)))
-		body.WriteString(scrollInfo)
-	}
-	body.WriteString("\n")
-	body.WriteString(strings.Join(visible, "\n"))
+	body.WriteByte('\n')
+	body.WriteString(strings.Join(wrapped, "\n"))
 
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -149,37 +166,7 @@ func (m Model) renderChangesBox(totalW int) string {
 		Render(body.String())
 }
 
-func (m Model) changesMaxRows() int {
-	if m.height <= 0 {
-		return 8
-	}
-	avail := m.height - 18
-	if avail < 5 {
-		return 5
-	}
-	if avail > 14 {
-		return 14
-	}
-	return avail
-}
-
-func (m Model) maxChangesScroll(totalW int) int {
-	text := m.changes
-	if text == "" {
-		text = m.reportSummary
-	}
-	if text == "" {
-		return 0
-	}
-	innerW := max(20, totalW-4)
-	count := 0
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		count += len(wrapPlainText(strings.ReplaceAll(line, "\t", "  "), innerW))
-	}
-	return max(0, count-m.changesMaxRows())
-}
-
-func styleDiffLine(line string) string {
+func styleDiffLine(line string, width int) string {
 	fg := colorCream
 	bold := false
 	switch {
@@ -195,19 +182,38 @@ func styleDiffLine(line string) string {
 		fg = colorAmber
 		bold = true
 	}
-	return lipgloss.NewStyle().Foreground(fg).Background(colorSurface).Bold(bold).Render(line)
+	return lipgloss.NewStyle().
+		Foreground(fg).
+		Background(colorSurface).
+		Bold(bold).
+		Width(width).
+		Render(line)
 }
 
 func (m Model) renderPromptBox(totalW int) string {
-	innerW := max(20, totalW-4)
+	innerW := max(20, totalW-2)
 	borderCol := colorBorder
-	title := lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurface).Render("▸ NOVO PROMPT  (pressione [i] para digitar outro objetivo neste projeto)")
+	title := lipgloss.NewStyle().
+		Foreground(colorMuted).
+		Background(colorSurface).
+		Width(innerW).
+		Render(truncate("▸ NOVO PROMPT  (pressione [i] para digitar outro objetivo neste projeto)", innerW))
 	content := ""
 	if m.inputActive {
 		borderCol = colorCyan
-		title = lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render("♦ NOVO PROMPT  (Enter enviar • Esc voltar)")
+		title = lipgloss.NewStyle().
+			Foreground(colorCyan).
+			Background(colorSurface).
+			Bold(true).
+			Width(innerW).
+			Render(truncate("♦ NOVO PROMPT  (Enter enviar • Esc voltar • ↑/↓ rolar)", innerW))
 		display := trimLeftRunes(m.inputText, max(10, innerW-4))
-		content = "\n" + lipgloss.NewStyle().Foreground(colorCream).Background(colorSurface).Bold(true).Render("> "+display+"█")
+		content = "\n" + lipgloss.NewStyle().
+			Foreground(colorCream).
+			Background(colorSurface).
+			Bold(true).
+			Width(innerW).
+			Render("> "+display+"█")
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -238,9 +244,7 @@ func wrapPlainText(s string, width int) []string {
 				cur.WriteString(w)
 				curW = wLen
 			} else {
-				for _, chunk := range chunkRunes(w, width) {
-					out = append(out, chunk)
-				}
+				out = append(out, chunkRunes(w, width)...)
 			}
 			continue
 		}
@@ -256,9 +260,7 @@ func wrapPlainText(s string, width int) []string {
 				cur.WriteString(w)
 				curW = wLen
 			} else {
-				for _, chunk := range chunkRunes(w, width) {
-					out = append(out, chunk)
-				}
+				out = append(out, chunkRunes(w, width)...)
 			}
 		}
 	}

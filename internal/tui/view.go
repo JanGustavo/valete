@@ -47,15 +47,64 @@ var (
 			Background(colorInk).
 			Foreground(colorGreen).
 			Bold(true)
+
+	surfaceSpace = lipgloss.NewStyle().
+			Background(colorSurface).
+			Render(" ")
 )
 
+func surfPad(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return lipgloss.NewStyle().Background(colorSurface).Render(strings.Repeat(" ", n))
+}
+
 // View desenha o painel de forma responsiva (2 colunas amplas em telas
-// largas, ou empilhado em terminais estreitos) com delimitação por cores.
+// largas, ou empilhado em terminais estreitos) com scroll vertical global
+// preservando cabeçalho e rodapé sempre visíveis.
 func (m Model) View() string {
 	outerW, totalW, cardW, stacked := m.layoutWidths()
 
-	header := m.renderHeader(outerW)
+	bodyLines := strings.Split(m.renderCenteredBody(outerW, totalW, cardW, stacked), "\n")
+	scrollHint := ""
+	if m.height > 0 {
+		vpH := m.viewportHeight()
+		if len(bodyLines) > vpH {
+			start := min(max(0, m.pageScroll), len(bodyLines)-vpH)
+			end := start + vpH
+			scrollHint = fmt.Sprintf("↕ %d-%d/%d", start+1, end, len(bodyLines))
+			bodyLines = bodyLines[start:end]
+		}
+	}
 
+	header := m.renderHeader(outerW, scrollHint)
+	helpText := m.footerHelp(scrollHint != "")
+	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
+	bottomParts := []string{header, "", strings.Join(bodyLines, "\n"), "", footer}
+	if m.toast != "" {
+		bottomParts = append(bottomParts, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
+	}
+
+	full := lipgloss.NewStyle().
+		Background(colorInk).
+		Foreground(colorCream).
+		Render(lipgloss.JoinVertical(lipgloss.Left, bottomParts...))
+
+	if m.width > 0 && m.height > 0 {
+		return lipgloss.Place(
+			m.width,
+			m.height,
+			lipgloss.Center,
+			lipgloss.Top,
+			full,
+			lipgloss.WithWhitespaceBackground(colorInk),
+		)
+	}
+	return full
+}
+
+func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) string {
 	bodies := make([]string, len(m.cards))
 	maxLines := 0
 	innerW := max(20, cardW-2)
@@ -83,6 +132,18 @@ func (m Model) View() string {
 	}
 
 	sections := []string{row}
+	if m.booting {
+		bootBox := lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(colorCyan).
+			BorderBackground(colorInk).
+			Background(colorSurface).
+			Foreground(colorCream).
+			Padding(0, 1).
+			Width(totalW).
+			Render(lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render("⏳ Inicializando modelos e cota do agy..."))
+		sections = append(sections, "", bootBox)
+	}
 	if m.lastError != "" {
 		sections = append(sections, "", m.renderErrorBox(totalW))
 	}
@@ -94,36 +155,45 @@ func (m Model) View() string {
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left, sections...)
-	centered := lipgloss.PlaceHorizontal(
+	return lipgloss.PlaceHorizontal(
 		outerW,
 		lipgloss.Center,
 		content,
 		lipgloss.WithWhitespaceBackground(colorInk),
 	)
+}
 
-	helpText := m.footerHelp()
-	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
-	bottomParts := []string{header, "", centered, "", footer}
+func (m Model) viewportHeight() int {
+	chrome := 4 // header + espaço + espaço + footer
 	if m.toast != "" {
-		bottomParts = append(bottomParts, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
+		chrome++
 	}
+	return max(4, m.height-chrome)
+}
 
-	full := lipgloss.NewStyle().
-		Background(colorInk).
-		Foreground(colorCream).
-		Render(lipgloss.JoinVertical(lipgloss.Left, bottomParts...))
-
-	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(
-			m.width,
-			m.height,
-			lipgloss.Center,
-			lipgloss.Top,
-			full,
-			lipgloss.WithWhitespaceBackground(colorInk),
-		)
+func (m Model) viewportStep() int {
+	if m.height <= 0 {
+		return 8
 	}
-	return full
+	return max(3, m.viewportHeight()-2)
+}
+
+func (m Model) maxPageScroll() int {
+	if m.height <= 0 {
+		return 0
+	}
+	outerW, totalW, cardW, stacked := m.layoutWidths()
+	total := strings.Count(m.renderCenteredBody(outerW, totalW, cardW, stacked), "\n") + 1
+	return max(0, total-m.viewportHeight())
+}
+
+func (m *Model) scrollBy(delta int) {
+	maxS := m.maxPageScroll()
+	m.pageScroll = min(maxS, max(0, m.pageScroll+delta))
+}
+
+func (m *Model) scrollToBottom() {
+	m.pageScroll = m.maxPageScroll()
 }
 
 func (m Model) layoutWidths() (outerW, totalW, cardW int, stacked bool) {
@@ -149,11 +219,18 @@ func (m Model) layoutWidths() (outerW, totalW, cardW int, stacked bool) {
 	return outerW, totalW, cardW, false
 }
 
-func (m Model) renderHeader(outerW int) string {
+func (m Model) renderHeader(outerW int, scrollHint string) string {
 	left := "♦ VALETE ♣"
-	rightParts := []string{fmt.Sprintf("estado: %s", m.status)}
+	statusLabel := string(m.status)
+	if m.booting {
+		statusLabel = "PREPARANDO"
+	}
+	rightParts := []string{fmt.Sprintf("estado: %s", statusLabel)}
 	if m.attempt > 0 {
 		rightParts = append(rightParts, fmt.Sprintf("tentativa %d", m.attempt))
+	}
+	if scrollHint != "" {
+		rightParts = append(rightParts, scrollHint)
 	}
 	rightParts = append(rightParts, formatDuration(m.elapsed()))
 	right := strings.Join(rightParts, "  •  ")
@@ -180,16 +257,16 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	suitStyled := lipgloss.NewStyle().Bold(true).Foreground(suitColor).Background(colorSurface).Render(c.suit)
 	badge := ""
 	if selected {
-		badge = " " + lipgloss.NewStyle().Foreground(colorAmber).Background(colorSurface).Bold(true).Render("●")
+		badge = surfaceSpace + lipgloss.NewStyle().Foreground(colorAmber).Background(colorSurface).Bold(true).Render("●")
 	}
 
 	var b strings.Builder
 	titleText := fmt.Sprintf("%s · %s", c.role, strings.ToUpper(orDash(c.name)))
 	maxTitleW := max(8, innerW-4)
-	fmt.Fprintf(&b, "%s %s%s\n", suitStyled, roleStyledWithText(truncate(titleText, maxTitleW)), badge)
-	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("estado:"), statusBadge(c.status))
+	fmt.Fprintf(&b, "%s%s%s%s\n", suitStyled, surfaceSpace, roleStyledWithText(truncate(titleText, maxTitleW)), badge)
+	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("estado:"), surfaceSpace, statusBadge(c.status))
 	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", c.goal, valueStyle, innerW))
-	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tempo: "), valueStyle.Render(formatDuration(m.elapsed())))
+	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("tempo: "), surfaceSpace, valueStyle.Render(formatDuration(m.elapsed())))
 	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
 
 	if c.expanded {
@@ -211,9 +288,9 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 			errStyle := lipgloss.NewStyle().Foreground(colorRedBright).Background(colorSurface).Bold(true)
 			for idx, line := range wrapPlainText(normalizeSingleLine(c.lastError), max(12, innerW-6)) {
 				if idx == 0 {
-					fmt.Fprintf(&b, "%s %s\n", errStyle.Render("erro:"), valueStyle.Render(line))
+					fmt.Fprintf(&b, "%s%s%s\n", errStyle.Render("erro:"), surfaceSpace, valueStyle.Render(line))
 				} else {
-					fmt.Fprintf(&b, "      %s\n", valueStyle.Render(line))
+					fmt.Fprintf(&b, "%s%s\n", surfPad(6), valueStyle.Render(line))
 				}
 			}
 		}
@@ -224,7 +301,7 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 		}
 		for _, note := range notes {
 			for _, part := range wrapPlainText(normalizeSingleLine(note), max(12, innerW-2)) {
-				fmt.Fprintf(&b, "  %s\n", valueStyle.Render(part))
+				fmt.Fprintf(&b, "%s%s\n", surfPad(2), valueStyle.Render(part))
 			}
 		}
 	}
@@ -292,17 +369,21 @@ func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
 	return lines
 }
 
-func (m Model) footerHelp() string {
+func (m Model) footerHelp(scrollable bool) string {
 	if m.inputActive {
-		return "Enter enviar prompt • Esc voltar ao painel • Ctrl+C sair"
+		return "Enter enviar prompt • Esc voltar ao painel • ↑/↓ rolar • Ctrl+C sair"
+	}
+	scrollKey := ""
+	if scrollable {
+		scrollKey = "↑/↓/PgUp/PgDn rolar • "
 	}
 	if m.finished {
 		if m.starter != nil {
-			return "i novo prompt • ↑/↓ rolar mudanças • ←/→ carta • enter detalhes • y/Y copiar • q sair"
+			return scrollKey + "i novo prompt • ←/→ carta • enter detalhes • y/Y copiar • q sair"
 		}
-		return "↑/↓ rolar mudanças • ←/→ carta • enter detalhes • y copiar carta • Y report • q sair"
+		return scrollKey + "←/→ carta • enter detalhes • y copiar carta • Y report • q sair"
 	}
-	return "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
+	return scrollKey + "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
 }
 
 func roleStyledWithText(text string) string {
@@ -311,7 +392,7 @@ func roleStyledWithText(text string) string {
 
 func cardKV(label, value string, valSt lipgloss.Style, innerW int) string {
 	avail := max(4, innerW-lipgloss.Width(label)-1)
-	return labelStyle.Render(label) + " " + valSt.Render(truncate(normalizeSingleLine(value), avail))
+	return labelStyle.Render(label) + surfaceSpace + valSt.Render(truncate(normalizeSingleLine(value), avail))
 }
 
 func normalizeSingleLine(s string) string {

@@ -6,8 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/jangustavo/valete/internal/agent"
+	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/agent/fake"
 	"github.com/jangustavo/valete/internal/handoff"
 	"github.com/jangustavo/valete/internal/orchestrator"
@@ -87,4 +90,69 @@ func TestTUITaskStarterStartsFollowUpCycle(t *testing.T) {
 		t.Fatal("ciclo follow-up não atingiu COMPLETED")
 	}
 	starter.drainAll(nil)
+}
+
+type countingInspector struct {
+	infoCalls   atomic.Int32
+	modelsCalls atomic.Int32
+	models      []agy.ModelInfo
+	info        agent.Info
+}
+
+func (c *countingInspector) Info(_ context.Context) (agent.Info, error) {
+	c.infoCalls.Add(1)
+	return c.info, nil
+}
+
+func (c *countingInspector) ListModels(_ context.Context) ([]agy.ModelInfo, error) {
+	c.modelsCalls.Add(1)
+	return c.models, nil
+}
+
+func TestResolveRolesModelsAndQuotaQueriesOnceInParallel(t *testing.T) {
+	insp := &countingInspector{
+		models: []agy.ModelInfo{
+			{ID: "gemini-4-hydrogen-medium"},
+			{ID: "claude-sonnet-5-5-low"},
+		},
+		info: agent.Info{Quota: []agent.QuotaLine{{Group: "Gemini Models", Window: "5h", RemainingPct: 90}}},
+	}
+	dev := roleOptions{role: "dev", name: "agy", model: "gemini-4-hydrogen-medium"}
+	qa := roleOptions{role: "qa", name: "agy", model: "claude-sonnet-5-5-low"}
+
+	gotDev, gotQA, usageInfo, _, err := resolveRolesModelsAndQuota(context.Background(), insp, dev, qa, 15, false)
+	if err != nil {
+		t.Fatalf("resolveRolesModelsAndQuota: %v", err)
+	}
+	if insp.modelsCalls.Load() != 1 || insp.infoCalls.Load() != 1 {
+		t.Fatalf("chamadas esperadas (1,1), obteve models=%d info=%d", insp.modelsCalls.Load(), insp.infoCalls.Load())
+	}
+	if gotDev.model != "gemini-4-hydrogen-medium" || gotQA.model != "claude-sonnet-5-5-low" || len(usageInfo.Quota) != 1 {
+		t.Fatalf("resultado inesperado: dev=%+v qa=%+v quota=%+v", gotDev, gotQA, usageInfo.Quota)
+	}
+}
+
+func TestTUISessionBootstrapperRunsFakeCycle(t *testing.T) {
+	dir := t.TempDir()
+	boot := &tuiSessionBootstrapper{
+		opts: execOptions{
+			cmdName: "run",
+			dir:     dir,
+			workDir: dir,
+			goal:    "via bootstrap",
+			noDiff:  true,
+		},
+		devRole: roleOptions{role: "dev", name: "fake", workDir: dir},
+		qaRole:  roleOptions{role: "qa", name: "fake", workDir: dir},
+		deps:    defaultDeps(),
+		warnPct: 15,
+	}
+	res, err := boot.Bootstrap(context.Background())
+	if err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if res.DevName != "fake" || res.QAName != "fake" || res.Events == nil || res.Starter == nil {
+		t.Fatalf("resultado Bootstrap incompleto: %+v", res)
+	}
+	boot.drainAll()
 }

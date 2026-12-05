@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.7.1 (2026-12-05)
+
+### Correções e Melhorias
+- **Abertura instantânea da TUI (`--tui`)**:
+  - `valete run --tui` e `valete resume --tui` abrem o painel imediatamente (`estado: PREPARANDO`) sem travar o terminal esperando subprocessos do `agy`.
+  - Consulta de modelos (`agy models`) e cota (`agy usage`) paralelizada e executada no máximo **uma vez cada** (antes eram até 5 chamadas sequenciais).
+- **Scroll global na tela toda da TUI**: cabeçalho e rodapé permanecem fixos e o painel inteiro (cartas expandidas + mudanças + caixa de novo prompt) rola suavemente com `↑`/`↓`, `j`/`k`, `PgUp`/`PgDn`, `g`/`G` ou roda do mouse; pressionar `i` para novo prompt garante rolagem automática até a caixa de entrada e permite rolar (`↑`/`↓`) para consultar as mudanças mesmo digitando.
+- **Fundo uniforme nas cartas**: preenchidos os espaços entre rótulos e valores dentro das cartas DEV e QA com a cor de superfície, eliminando lacunas escuras do terminal padrão.
+
 ## v0.7.0 (2026-12-05)
 
 ### Novidades e Correções
