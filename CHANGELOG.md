@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.7.0 (2026-12-05)
+
+### Novidades e Correções
+- **Painel TUI (`--tui`) permanece aberto ao concluir**: em vez de fechar automaticamente no `COMPLETED`/`FAILED`, o painel mantém os resultados na tela até o usuário sair com `q`/`Esc`.
+- **Visualização de mudanças no painel (`✦ MUDANÇAS E RESULTADO`)**: exibe `git status`, `git diff` (excluindo `.valete/`) e prévia dos arquivos novos criados pelo Dev, com cores de diff e rolagem por `↑`/`↓` / `PgUp`/`PgDn`.
+- **Novo prompt interativo direto na TUI**: ao terminar uma tarefa, pressione `i` (ou `n` / `/`) para digitar o próximo objetivo no mesmo projeto e disparar um novo ciclo Dev ↔ QA ao vivo sem sair do painel.
+- **Alinhamento rigoroso nos quadros DEV e QA**: todos os campos (`tarefa`, `modelo`, `esforço`, `cota` compacta, `tokens`, `tentativas`, `erro` e `últimos`) respeitam a largura útil exata da carta e quebram linhas de forma controlada antes do preenchimento, mantendo as duas cartas alinhadas em qualquer largura de terminal.
+
 ## v0.6.1 (2026-12-05)
 
 ### Correções

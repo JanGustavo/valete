@@ -58,8 +58,9 @@ func (m Model) View() string {
 
 	bodies := make([]string, len(m.cards))
 	maxLines := 0
+	innerW := max(20, cardW-2)
 	for i, c := range m.cards {
-		bodies[i] = m.renderCardBody(c, i == m.cursor, cardW-4)
+		bodies[i] = m.renderCardBody(c, i == m.cursor, innerW)
 		if lines := strings.Count(bodies[i], "\n") + 1; lines > maxLines {
 			maxLines = lines
 		}
@@ -85,6 +86,12 @@ func (m Model) View() string {
 	if m.lastError != "" {
 		sections = append(sections, "", m.renderErrorBox(totalW))
 	}
+	if m.finished || m.changes != "" {
+		sections = append(sections, "", m.renderChangesBox(totalW))
+	}
+	if m.finished && m.starter != nil {
+		sections = append(sections, "", m.renderPromptBox(totalW))
+	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left, sections...)
 	centered := lipgloss.PlaceHorizontal(
@@ -94,7 +101,7 @@ func (m Model) View() string {
 		lipgloss.WithWhitespaceBackground(colorInk),
 	)
 
-	helpText := "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
+	helpText := m.footerHelp()
 	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
 	bottomParts := []string{header, "", centered, "", footer}
 	if m.toast != "" {
@@ -171,24 +178,26 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 		suitColor = colorCyan
 	}
 	suitStyled := lipgloss.NewStyle().Bold(true).Foreground(suitColor).Background(colorSurface).Render(c.suit)
-	roleStyled := lipgloss.NewStyle().Bold(true).Foreground(colorCream).Background(colorSurface).Render(fmt.Sprintf("%s · %s", c.role, strings.ToUpper(orDash(c.name))))
 	badge := ""
 	if selected {
 		badge = " " + lipgloss.NewStyle().Foreground(colorAmber).Background(colorSurface).Bold(true).Render("●")
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s%s\n", suitStyled, roleStyled, badge)
+	titleText := fmt.Sprintf("%s · %s", c.role, strings.ToUpper(orDash(c.name)))
+	maxTitleW := max(8, innerW-4)
+	fmt.Fprintf(&b, "%s %s%s\n", suitStyled, roleStyledWithText(truncate(titleText, maxTitleW)), badge)
 	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("estado:"), statusBadge(c.status))
-	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tarefa:"), valueStyle.Render(truncate(c.goal, max(16, innerW-8))))
+	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", c.goal, valueStyle, innerW))
 	fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tempo: "), valueStyle.Render(formatDuration(m.elapsed())))
 	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
 
 	if c.expanded {
 		divider := lipgloss.NewStyle().Foreground(colorBorder).Background(colorSurface).Render(strings.Repeat("─", max(10, innerW)))
 		b.WriteString("\n" + divider + "\n")
-		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("modelo:"), lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render(truncate(orDash(c.info.Model), max(16, innerW-8))))
-		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("esforço:"), valueStyle.Render(orDash(c.info.Effort)))
+		modelStyle := lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface)
+		fmt.Fprintf(&b, "%s\n", cardKV("modelo:", orDash(c.info.Model), modelStyle, innerW))
+		fmt.Fprintf(&b, "%s\n", cardKV("esforço:", orDash(c.info.Effort), valueStyle, innerW))
 		for _, qLine := range formatQuotaLines(c.info.Quota, innerW) {
 			fmt.Fprintf(&b, "%s\n", qLine)
 		}
@@ -196,10 +205,17 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 		if c.tokens.CacheRead > 0 {
 			tokStr = fmt.Sprintf("%d (cache %d)", c.tokens.Total, c.tokens.CacheRead)
 		}
-		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tokens:"), valueStyle.Render(tokStr))
-		fmt.Fprintf(&b, "%s %s\n", labelStyle.Render("tentativas:"), valueStyle.Render(fmt.Sprintf("%d", c.attempts)))
+		fmt.Fprintf(&b, "%s\n", cardKV("tokens:", tokStr, valueStyle, innerW))
+		fmt.Fprintf(&b, "%s\n", cardKV("tentativas:", fmt.Sprintf("%d", c.attempts), valueStyle, innerW))
 		if c.lastError != "" {
-			fmt.Fprintf(&b, "%s %s\n", lipgloss.NewStyle().Foreground(colorRedBright).Background(colorSurface).Bold(true).Render("erro:"), valueStyle.Render(truncate(c.lastError, max(24, innerW-6))))
+			errStyle := lipgloss.NewStyle().Foreground(colorRedBright).Background(colorSurface).Bold(true)
+			for idx, line := range wrapPlainText(normalizeSingleLine(c.lastError), max(12, innerW-6)) {
+				if idx == 0 {
+					fmt.Fprintf(&b, "%s %s\n", errStyle.Render("erro:"), valueStyle.Render(line))
+				} else {
+					fmt.Fprintf(&b, "      %s\n", valueStyle.Render(line))
+				}
+			}
 		}
 		b.WriteString(labelStyle.Render("últimos:") + "\n")
 		notes := c.recentNotes()
@@ -207,7 +223,9 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 			b.WriteString(labelStyle.Render("  —") + "\n")
 		}
 		for _, note := range notes {
-			fmt.Fprintf(&b, "  %s\n", valueStyle.Render(truncate(note, max(16, innerW-2))))
+			for _, part := range wrapPlainText(normalizeSingleLine(note), max(12, innerW-2)) {
+				fmt.Fprintf(&b, "  %s\n", valueStyle.Render(part))
+			}
 		}
 	}
 
@@ -268,10 +286,48 @@ func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
 		if p.low {
 			valColor = colorAmber
 		}
-		text := fmt.Sprintf("cota: %s %s", g, strings.Join(p.items, " · "))
-		lines = append(lines, lipgloss.NewStyle().Foreground(valColor).Background(colorSurface).Render(truncate(text, max(20, innerW))))
+		text := fmt.Sprintf("cota: %s %s", shortQuotaGroup(g), strings.Join(p.items, " · "))
+		lines = append(lines, lipgloss.NewStyle().Foreground(valColor).Background(colorSurface).Render(truncate(text, max(16, innerW))))
 	}
 	return lines
+}
+
+func (m Model) footerHelp() string {
+	if m.inputActive {
+		return "Enter enviar prompt • Esc voltar ao painel • Ctrl+C sair"
+	}
+	if m.finished {
+		if m.starter != nil {
+			return "i novo prompt • ↑/↓ rolar mudanças • ←/→ carta • enter detalhes • y/Y copiar • q sair"
+		}
+		return "↑/↓ rolar mudanças • ←/→ carta • enter detalhes • y copiar carta • Y report • q sair"
+	}
+	return "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
+}
+
+func roleStyledWithText(text string) string {
+	return lipgloss.NewStyle().Bold(true).Foreground(colorCream).Background(colorSurface).Render(text)
+}
+
+func cardKV(label, value string, valSt lipgloss.Style, innerW int) string {
+	avail := max(4, innerW-lipgloss.Width(label)-1)
+	return labelStyle.Render(label) + " " + valSt.Render(truncate(normalizeSingleLine(value), avail))
+}
+
+func normalizeSingleLine(s string) string {
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
+	return strings.TrimSpace(s)
+}
+
+func shortQuotaGroup(group string) string {
+	switch group {
+	case "Claude and GPT models":
+		return "Claude/GPT"
+	case "Gemini Models":
+		return "Gemini"
+	default:
+		return group
+	}
 }
 
 func statusBadge(s state.Status) string {

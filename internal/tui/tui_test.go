@@ -8,6 +8,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/orchestrator"
@@ -175,14 +176,41 @@ func TestQuitKeys(t *testing.T) {
 	}
 }
 
-func TestClosedChannelQuits(t *testing.T) {
-	m := newTestModel()
-	_, cmd := update(t, m, eventsClosedMsg{})
-	if cmd == nil {
-		t.Fatal("canal fechado deveria encerrar o programa")
+func TestClosedChannelStaysOpenAndLoadsChanges(t *testing.T) {
+	m := NewModel(Config{
+		DevName:       "dev",
+		QAName:        "qa",
+		Goal:          "criar soma",
+		Events:        make(chan orchestrator.Event),
+		ChangesReader: fakeChangesReader{text: "== Arquivos ==\n?? soma.go\n+func Soma(a, b int) int"},
+	})
+	m, cmd := update(t, m, eventsClosedMsg{})
+	if !m.finished {
+		t.Fatal("canal fechado deveria marcar m.finished = true")
 	}
-	if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Fatal("cmd não devolveu tea.QuitMsg")
+	if cmd == nil {
+		t.Fatal("esperava cmd para carregar mudanças/report")
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if c == nil {
+				continue
+			}
+			sub := c()
+			if _, isQuit := sub.(tea.QuitMsg); isQuit {
+				t.Fatal("canal fechado não deveria emitir tea.QuitMsg")
+			}
+			m, _ = update(t, m, sub)
+		}
+	} else {
+		if _, isQuit := msg.(tea.QuitMsg); isQuit {
+			t.Fatal("canal fechado não deveria emitir tea.QuitMsg")
+		}
+		m, _ = update(t, m, msg)
+	}
+	if view := m.View(); !strings.Contains(view, "MUDANÇAS") || !strings.Contains(view, "soma.go") {
+		t.Fatalf("View sem seção de mudanças:\n%s", view)
 	}
 }
 
@@ -452,5 +480,116 @@ func TestResponsiveLayoutNarrowAndWide(t *testing.T) {
 	outerW, totalW, cardW, stacked = m.layoutWidths()
 	if stacked || outerW != 200 || totalW <= 120 || cardW < 80 {
 		t.Fatalf("largo = (%d,%d,%d,%v)", outerW, totalW, cardW, stacked)
+	}
+}
+
+type fakeChangesReader struct {
+	text string
+	err  error
+}
+
+func (f fakeChangesReader) ReadChanges(_ context.Context) (string, error) {
+	return f.text, f.err
+}
+
+type fakeStarter struct {
+	started []string
+	nextCh  <-chan orchestrator.Event
+}
+
+func (f *fakeStarter) Start(_ context.Context, goal string) (<-chan orchestrator.Event, error) {
+	f.started = append(f.started, goal)
+	return f.nextCh, nil
+}
+
+func lipglossWidth(s string) int { return lipgloss.Width(s) }
+
+func TestExpandedDetailsDoNotBreakLinesOrHeight(t *testing.T) {
+	m := NewModel(Config{
+		DevName: "agy",
+		QAName:  "agy",
+		DevInfo: agent.Info{
+			Model:  "gemini-4-hydrogen-medium",
+			Effort: "medium",
+			Quota: []agent.QuotaLine{
+				{Group: "Gemini Models", Window: "5h", RemainingPct: 97},
+				{Group: "Gemini Models", Window: "weekly", RemainingPct: 90},
+			},
+		},
+		QAInfo: agent.Info{
+			Model:  "claude-sonnet-5-5-low",
+			Effort: "low",
+			Quota: []agent.QuotaLine{
+				{Group: "Claude and GPT models", Window: "5h", RemainingPct: 99},
+				{Group: "Claude and GPT models", Window: "weekly", RemainingPct: 100},
+			},
+		},
+		Goal:   "implemente uma função Soma(a, b int) int em soma.go e testes completos",
+		Events: make(chan orchestrator.Event),
+	})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 84, Height: 30})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventUsage, Role: "dev", Usage: &agent.Usage{Total: 15000, CacheRead: 12000}}})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "implementado com sucesso e validado com go test ./... sem falhas"}})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'a'}})
+
+	_, _, cardW, _ := m.layoutWidths()
+	innerW := cardW - 2
+	for idx, c := range m.cards {
+		body := m.renderCardBody(c, idx == m.cursor, innerW)
+		for lineNo, line := range strings.Split(body, "\n") {
+			if w := lipglossWidth(line); w > innerW {
+				t.Fatalf("carta %d linha %d excedeu innerW=%d (got %d): %q", idx, lineNo, innerW, w, line)
+			}
+		}
+	}
+	if view := m.View(); !strings.Contains(view, "Claude/GPT") || !strings.Contains(view, "tokens: 15000") {
+		t.Fatalf("View expandida inesperada:\n%s", view)
+	}
+}
+
+func TestPromptFollowUpStartsNewCycle(t *testing.T) {
+	ch2 := make(chan orchestrator.Event, 2)
+	ch2 <- orchestrator.Event{Kind: orchestrator.EventState, TaskID: "task-2", Status: state.StatusRunning}
+	starter := &fakeStarter{nextCh: ch2}
+
+	m := NewModel(Config{
+		DevName: "agy",
+		QAName:  "agy",
+		Goal:    "primeira tarefa",
+		Events:  make(chan orchestrator.Event),
+		Starter: starter,
+	})
+	m, _ = update(t, m, eventsClosedMsg{})
+	if view := m.View(); !strings.Contains(view, "NOVO PROMPT") {
+		t.Fatalf("View final sem caixa de novo prompt:\n%s", view)
+	}
+
+	// 'i' ativa entrada de novo prompt; 'q' dentro do input digita 'q' sem sair.
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'i'}})
+	if !m.inputActive {
+		t.Fatal("i deveria ativar inputActive")
+	}
+	for _, r := range "qualidade e bench" {
+		m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+	}
+	// 'q' agora entra no input em vez de sair.
+	if m.inputText != "qualidade e bench" {
+		t.Fatalf("inputText = %q", m.inputText)
+	}
+
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("Enter no prompt deveria iniciar nova tarefa")
+	}
+	msg := cmd()
+	m, cmd2 := update(t, m, msg)
+	if len(starter.started) != 1 || starter.started[0] != "qualidade e bench" {
+		t.Fatalf("started = %#v", starter.started)
+	}
+	if m.finished || m.status != state.StatusRunning {
+		t.Fatalf("estado não reiniciou para novo ciclo: finished=%v status=%s", m.finished, m.status)
+	}
+	if cmd2 == nil {
+		t.Fatal("deveria retornar cmd para aguardar eventos do novo canal")
 	}
 }

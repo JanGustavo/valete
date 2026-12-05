@@ -35,17 +35,30 @@ type ReportReader interface {
 	ReadRawReport(ctx context.Context, taskID string) (string, error)
 }
 
+// ChangesReader lê o resumo das alterações no diretório de trabalho.
+type ChangesReader interface {
+	ReadChanges(ctx context.Context) (string, error)
+}
+
+// TaskStarter inicia um novo ciclo Dev↔QA para o próximo objetivo digitado na TUI.
+type TaskStarter interface {
+	Start(ctx context.Context, goal string) (<-chan orchestrator.Event, error)
+}
+
 // Config alimenta o painel.
 type Config struct {
-	DevName      string
-	QAName       string
-	DevInfo      agent.Info
-	QAInfo       agent.Info
-	Goal         string
-	TaskID       string
-	Events       <-chan orchestrator.Event
-	Clipboard    Copier
-	ReportReader ReportReader
+	DevName       string
+	QAName        string
+	DevInfo       agent.Info
+	QAInfo        agent.Info
+	Goal          string
+	TaskID        string
+	Events        <-chan orchestrator.Event
+	Clipboard     Copier
+	ReportReader  ReportReader
+	ChangesReader ChangesReader
+	Starter       TaskStarter
+	RunCtx        context.Context
 }
 
 // Result resume o estado final quando o painel encerra.
@@ -72,21 +85,30 @@ type card struct {
 
 // Model é o modelo Bubble Tea do painel.
 type Model struct {
-	cards        []*card
-	cursor       int
-	status       state.Status
-	taskID       string
-	attempt      int
-	started      time.Time
-	now          time.Time
-	width        int
-	height       int
-	events       <-chan orchestrator.Event
-	lastError    string
-	copier       Copier
-	reportReader ReportReader
-	toast        string
-	toastTTL     int
+	cards         []*card
+	cursor        int
+	status        state.Status
+	taskID        string
+	attempt       int
+	started       time.Time
+	now           time.Time
+	width         int
+	height        int
+	events        <-chan orchestrator.Event
+	lastError     string
+	copier        Copier
+	reportReader  ReportReader
+	changesReader ChangesReader
+	starter       TaskStarter
+	runCtx        context.Context
+	finished      bool
+	changes       string
+	reportSummary string
+	changesScroll int
+	inputActive   bool
+	inputText     string
+	toast         string
+	toastTTL      int
 }
 
 // NewModel cria o painel com uma carta para o Dev e outra para o QA.
@@ -115,15 +137,18 @@ func NewModel(cfg Config) Model {
 				goal:   cfg.Goal,
 			},
 		},
-		status:       state.StatusIdle,
-		taskID:       cfg.TaskID,
-		started:      now,
-		now:          now,
-		width:        96,
-		height:       28,
-		events:       cfg.Events,
-		copier:       copier,
-		reportReader: cfg.ReportReader,
+		status:        state.StatusIdle,
+		taskID:        cfg.TaskID,
+		started:       now,
+		now:           now,
+		width:         96,
+		height:        28,
+		events:        cfg.Events,
+		copier:        copier,
+		reportReader:  cfg.ReportReader,
+		changesReader: cfg.ChangesReader,
+		starter:       cfg.Starter,
+		runCtx:        cfg.RunCtx,
 	}
 }
 
@@ -146,6 +171,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		return m, nil
 	case tea.KeyMsg:
+		if m.inputActive {
+			return m.handlePromptKey(msg)
+		}
 		switch msg.String() {
 		case "ctrl+c", "q", "esc":
 			return m, tea.Quit
@@ -153,12 +181,31 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = (m.cursor + len(m.cards) - 1) % len(m.cards)
 		case "right", "l", "tab":
 			m.cursor = (m.cursor + 1) % len(m.cards)
+		case "up", "k":
+			if m.changesScroll > 0 {
+				m.changesScroll--
+			}
+		case "down", "j":
+			_, totalW, _, _ := m.layoutWidths()
+			if m.changesScroll < m.maxChangesScroll(totalW) {
+				m.changesScroll++
+			}
+		case "pgup":
+			m.changesScroll = max(0, m.changesScroll-m.changesMaxRows())
+		case "pgdown":
+			_, totalW, _, _ := m.layoutWidths()
+			m.changesScroll = min(m.maxChangesScroll(totalW), m.changesScroll+m.changesMaxRows())
 		case "enter":
 			m.cards[m.cursor].expanded = !m.cards[m.cursor].expanded
 		case "a", "e":
 			expand := !m.allExpanded()
 			for _, c := range m.cards {
 				c.expanded = expand
+			}
+		case "i", "n", "/":
+			if m.finished && m.starter != nil {
+				m.inputActive = true
+				m.inputText = ""
 			}
 		case "y":
 			return m, m.copySelectedCardCmd()
@@ -170,7 +217,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.apply(msg.ev)
 		return m, waitForEvent(m.events)
 	case eventsClosedMsg:
-		return m, tea.Quit
+		m.finished = true
+		return m, tea.Batch(m.loadChangesCmd(), m.loadReportCmd())
+	case changesLoadedMsg:
+		if msg.err != nil {
+			m.changes = fmt.Sprintf("aviso ao ler mudanças: %v", msg.err)
+		} else {
+			m.changes = msg.text
+		}
+		return m, nil
+	case reportLoadedMsg:
+		if msg.err == nil {
+			m.reportSummary = msg.text
+		}
+		return m, nil
+	case taskStartedMsg:
+		if msg.err != nil {
+			m.toast = fmt.Sprintf("erro ao iniciar prompt: %v", msg.err)
+			m.toastTTL = toastTicks
+			return m, nil
+		}
+		m.resetForNewGoal(msg.goal, msg.events)
+		return m, waitForEvent(m.events)
 	case copyResultMsg:
 		if msg.err != nil {
 			m.toast = fmt.Sprintf("erro ao copiar %s: %v", msg.label, msg.err)
@@ -180,7 +248,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.toastTTL = toastTicks
 		return m, nil
 	case tickMsg:
-		m.now = time.Time(msg)
+		if !m.finished {
+			m.now = time.Time(msg)
+		}
 		if m.toastTTL > 0 {
 			m.toastTTL--
 			if m.toastTTL == 0 {
@@ -192,6 +262,35 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "esc":
+		m.inputActive = false
+		return m, nil
+	case "backspace":
+		m.inputText = trimLastRune(m.inputText)
+		return m, nil
+	case "enter":
+		goal := strings.TrimSpace(m.inputText)
+		if goal == "" {
+			m.toast = "digite um objetivo antes de enviar"
+			m.toastTTL = toastTicks
+			return m, nil
+		}
+		m.inputActive = false
+		return m, m.startTaskCmd(goal)
+	default:
+		if msg.Type == tea.KeySpace {
+			m.inputText += " "
+		} else if len(msg.Runes) > 0 && msg.Type == tea.KeyRunes {
+			m.inputText += string(msg.Runes)
+		}
+		return m, nil
+	}
+}
+
 func (m Model) allExpanded() bool {
 	for _, c := range m.cards {
 		if !c.expanded {
@@ -201,8 +300,11 @@ func (m Model) allExpanded() bool {
 	return len(m.cards) > 0
 }
 
-// Run executa o painel em tela alternativa até o canal fechar ou o usuário sair.
+// Run executa o painel em tela alternativa até o usuário encerrar.
 func Run(ctx context.Context, cfg Config) (Result, error) {
+	if cfg.RunCtx == nil {
+		cfg.RunCtx = ctx
+	}
 	program := tea.NewProgram(NewModel(cfg), tea.WithContext(ctx), tea.WithAltScreen())
 	final, err := program.Run()
 	if err != nil {

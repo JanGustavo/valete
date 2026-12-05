@@ -177,7 +177,8 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	}
 
 	if opts.useTUI {
-		return runWithTUI(runCtx, cancel, dev, qa, opts.cmdName, opts.goal, opts.resumeTaskID, h, events, deps, opts.copyResult, out, errOut)
+		starter := &tuiTaskStarter{o: o}
+		return runWithTUI(runCtx, cancel, dev, qa, opts.cmdName, opts.goal, opts.resumeTaskID, opts.workDir, h, starter, events, deps, opts.copyResult, out, errOut)
 	}
 	return streamEvents(ctx, out, errOut, events, opts, h, deps)
 }
@@ -186,8 +187,9 @@ func runWithTUI(
 	ctx context.Context,
 	cancel context.CancelFunc,
 	dev, qa agent.Agent,
-	cmdName, goal, taskID string,
+	cmdName, goal, taskID, workDir string,
 	h *handoff.Handoff,
+	starter *tuiTaskStarter,
 	events <-chan orchestrator.Event,
 	deps cliDeps,
 	copyResult bool,
@@ -202,19 +204,31 @@ func runWithTUI(
 		fmt.Fprintf(errOut, "aviso: consultar info do qa: %v\n", err)
 	}
 
+	var changesReader tui.ChangesReader
+	if workDir != "" {
+		changesReader = gitChangesReader{workDir: workDir}
+	}
+
 	res, runErr := tui.Run(ctx, tui.Config{
-		DevName:      dev.Name(),
-		QAName:       qa.Name(),
-		DevInfo:      devInfo,
-		QAInfo:       qaInfo,
-		Goal:         goal,
-		TaskID:       taskID,
-		Events:       events,
-		Clipboard:    deps.newCopier(),
-		ReportReader: h,
+		DevName:       dev.Name(),
+		QAName:        qa.Name(),
+		DevInfo:       devInfo,
+		QAInfo:        qaInfo,
+		Goal:          goal,
+		TaskID:        taskID,
+		Events:        events,
+		Clipboard:     deps.newCopier(),
+		ReportReader:  h,
+		ChangesReader: changesReader,
+		Starter:       starter,
+		RunCtx:        ctx,
 	})
 	cancel()
-	for range events {
+	if starter != nil {
+		starter.drainAll(events)
+	} else {
+		for range events {
+		}
 	}
 
 	if res.TaskID != "" {
