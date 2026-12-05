@@ -162,11 +162,15 @@ func Render(md string, width int) string {
 }
 
 func renderInline(s string) string {
+	return renderInlineWithStyle(s, bodyStyle)
+}
+
+func renderInlineWithStyle(s string, base lipgloss.Style) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		if strings.HasPrefix(s[i:], "**") {
 			if end := strings.Index(s[i+2:], "**"); end != -1 {
-				b.WriteString(boldStyle.Render(s[i+2 : i+2+end]))
+				b.WriteString(renderInlineWithStyle(s[i+2:i+2+end], boldStyle))
 				i += 4 + end
 				continue
 			}
@@ -178,7 +182,6 @@ func renderInline(s string) string {
 				continue
 			}
 		}
-		// Avança um byte UTF-8 até próximo marcador.
 		next := len(s)
 		if idx := strings.Index(s[i+1:], "**"); idx != -1 && i+1+idx < next {
 			next = i + 1 + idx
@@ -186,7 +189,7 @@ func renderInline(s string) string {
 		if idx := strings.IndexByte(s[i+1:], '`'); idx != -1 && i+1+idx < next {
 			next = i + 1 + idx
 		}
-		b.WriteString(bodyStyle.Render(s[i:next]))
+		b.WriteString(base.Render(s[i:next]))
 		i = next
 	}
 	return b.String()
