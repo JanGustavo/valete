@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jangustavo/valete/internal/agent/agy"
 )
 
 var (
@@ -152,8 +154,8 @@ func (m configureModel) renderStepBody(innerW int) string {
 			hintSt.Render("Arquivo: ") + valSt.Render(m.targetPath),
 			"",
 			fmt.Sprintf("%s %s", hintSt.Render("Perfil:"), valSt.Render(profileLabel)),
-			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("Dev (♥):"), valSt.Render(m.devAgent), valSt.Render(emptyDash(m.devModel)), valSt.Render(emptyDash(m.devEffort))),
-			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("QA  (♠):"), valSt.Render(m.qaAgent), valSt.Render(emptyDash(m.qaModel)), valSt.Render(emptyDash(m.qaEffort))),
+			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("Dev (♥):"), valSt.Render(m.devAgent), valSt.Render(emptyDash(m.devModel)), valSt.Render(formatConfigureEffort(m.devModel, m.devEffort))),
+			fmt.Sprintf("%s %s / %s / %s", hintSt.Render("QA  (♠):"), valSt.Render(m.qaAgent), valSt.Render(emptyDash(m.qaModel)), valSt.Render(formatConfigureEffort(m.qaModel, m.qaEffort))),
 			fmt.Sprintf("%s %s", hintSt.Render("Ativar:"), valSt.Render(activeStr)),
 			"",
 			greenSt.Render("Pressione Enter para salvar"),
@@ -189,6 +191,16 @@ func renderScrollableChoiceList(options []string, cursor, innerW, maxVisible int
 		lines = append(lines, st.Render(truncateText(prefix+options[i], innerW)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func formatConfigureEffort(model, effort string) string {
+	if strings.TrimSpace(effort) != "" {
+		return effort
+	}
+	if inferred := agy.ModelEffort(model); inferred != "" {
+		return inferred + " (modelo)"
+	}
+	return "—"
 }
 
 func emptyDash(s string) string {

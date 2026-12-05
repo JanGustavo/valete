@@ -64,6 +64,36 @@ func TestConfigureAndProfileFlow(t *testing.T) {
 		t.Fatalf("err = %v (code %d), quer exitUsage", err, exitCodeFor(err))
 	}
 
+	// 3b. Conflito explícito modelo + effort é rejeitado na configuração e na execução.
+	_, _, err = executeWithDeps(t, dir, deps,
+		"configure", "--profile", "conflito", "--dev", "agy",
+		"--dev-model", "gemini-4-hydrogen-low", "--dev-effort", "high",
+	)
+	if err == nil || exitCodeFor(err) != exitUsage || !strings.Contains(err.Error(), "conflita") {
+		t.Fatalf("esperava exitUsage de conflito, got err=%v (code=%d)", err, exitCodeFor(err))
+	}
+	_, _, err = executeWithDeps(t, dir, deps,
+		"run", "--dev", "agy", "--dev-model", "gemini-4-hydrogen-low", "--dev-effort", "high", "--goal", "x",
+	)
+	if err == nil || exitCodeFor(err) != exitUsage || !strings.Contains(err.Error(), "conflita") {
+		t.Fatalf("run deveria falhar com conflito antes de executar agy: err=%v", err)
+	}
+
+	// 3c. Trocar --qa-model para modelo com outro sufixo limpa effort obsoleto herdado.
+	_, _, err = executeWithDeps(t, dir, deps,
+		"configure", "--profile", "economico", "--qa-model", "claude-sonnet-5-5-high", "--activate=false",
+	)
+	if err != nil {
+		t.Fatalf("atualizar modelo do QA no perfil existente: %v", err)
+	}
+	updatedCfg, _, err := config.Load("", dir)
+	if err != nil {
+		t.Fatalf("load updated config: %v", err)
+	}
+	if updatedCfg.Presets["economico"].QA.Effort != "" {
+		t.Fatalf("effort obsoleto deveria ser limpo ao trocar modelo: %+v", updatedCfg.Presets["economico"].QA)
+	}
+
 	// 4. `valete profile` lista ambos e marca "economico" como ativo.
 	listOut, _, err := executeWithDeps(t, dir, deps, "profile")
 	if err != nil {
@@ -154,7 +184,6 @@ func TestConfigureInteractiveWizardModel(t *testing.T) {
 		m = n.(configureModel)
 	}
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
-	down := tea.KeyMsg{Type: tea.KeyDown}
 
 	// 1. Aceita nome sugerido "economico".
 	if m.textInput != "economico" {
@@ -163,34 +192,75 @@ func TestConfigureInteractiveWizardModel(t *testing.T) {
 	send(enter)
 	// 2. Dev agent = agy (index 0).
 	send(enter)
-	// 3. Filtra modelo dev por "opus" e seleciona claude-opus-5-5-high.
+	// 3. Filtra modelo dev por "opus" e seleciona claude-opus-5-5-high (pula stepDevEffort).
 	for _, r := range "opus" {
 		send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
 	send(enter)
-	// 4. Esforço dev = high (index 3: padrão, low, medium, high).
-	send(down)
-	send(down)
-	send(down)
+	if m.step != stepQAAgent {
+		t.Fatalf("após modelo com sufixo deveria pular para stepQAAgent, got %d", m.step)
+	}
+	// 4. QA agent = agy (index 0).
 	send(enter)
-	// 5. QA agent = agy (index 0).
+	// 5. QA model = [mesmo do Dev] (index 0, pula stepQAEffort).
 	send(enter)
-	// 6. QA model = [mesmo do Dev] (index 0).
+	if m.step != stepActivate {
+		t.Fatalf("após mesmo modelo com sufixo deveria pular para stepActivate, got %d", m.step)
+	}
+	// Ctrl+B volta direto para stepQAModel (sem passar por stepQAEffort).
+	send(tea.KeyMsg{Type: tea.KeyCtrlB})
+	if m.step != stepQAModel {
+		t.Fatalf("Ctrl+B deveria voltar para stepQAModel, got %d", m.step)
+	}
 	send(enter)
-	// 7. Esforço qa = low (index 1).
-	send(down)
+	// 6. Ativar = Sim (index 0).
 	send(enter)
-	// 8. Ativar = Sim (index 0).
-	send(enter)
-	// 9. Confirma resumo.
-	if !strings.Contains(m.View(), "Confirmar configuração") {
-		t.Fatalf("esperava tela de confirmação:\n%s", m.View())
+	// 7. Confirma resumo.
+	if !strings.Contains(m.View(), "Confirmar configuração") || !strings.Contains(m.View(), "high (modelo)") {
+		t.Fatalf("esperava tela de confirmação com esforço inferido:\n%s", m.View())
 	}
 	send(enter)
 
 	res := m.result()
 	if !res.Confirmed || res.ProfileName != "economico" || res.Dev.Model != "claude-opus-5-5-high" ||
-		res.QA.Model != "claude-opus-5-5-high" || res.Dev.Effort != "high" || res.QA.Effort != "low" || !res.Activate {
+		res.QA.Model != "claude-opus-5-5-high" || res.Dev.Effort != "" || res.QA.Effort != "" || !res.Activate {
 		t.Fatalf("resultado wizard inesperado: %+v", res)
+	}
+}
+
+func TestConfigureInteractiveWizardUnsuffixedModelPromptsEffort(t *testing.T) {
+	models := []agy.ModelInfo{
+		{ID: "gemini-pro-orchestrator", Name: "Orchestrator (Carbon)"},
+	}
+	m := newConfigureModel(config.DefaultPath(t.TempDir()), config.Config{}, models)
+	send := func(msg tea.KeyMsg) {
+		n, _ := m.Update(msg)
+		m = n.(configureModel)
+	}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+
+	send(enter) // perfil
+	send(enter) // dev agy
+	send(enter) // gemini-pro-orchestrator -> pede esforço dev
+	if m.step != stepDevEffort {
+		t.Fatalf("modelo sem sufixo deveria pedir esforço, got step %d", m.step)
+	}
+	send(down)
+	send(down)
+	send(enter) // dev effort = medium
+	send(enter) // qa agy
+	send(enter) // qa mesmo do dev -> pede esforço qa
+	if m.step != stepQAEffort {
+		t.Fatalf("qa com modelo sem sufixo deveria pedir esforço, got step %d", m.step)
+	}
+	send(down)
+	send(enter) // qa effort = low
+	send(enter) // ativar = sim
+	send(enter) // confirmar
+
+	res := m.result()
+	if !res.Confirmed || res.Dev.Effort != "medium" || res.QA.Effort != "low" {
+		t.Fatalf("resultado wizard sem sufixo inesperado: %+v", res)
 	}
 }

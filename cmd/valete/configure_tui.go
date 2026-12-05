@@ -237,7 +237,12 @@ func (m *configureModel) handleListChoice(key string, total int, onSelect func(i
 func (m *configureModel) applyModelChoice(id string) {
 	if m.step == stepDevModel {
 		m.devModel = id
-		m.step = stepDevEffort
+		if agy.ModelEffort(m.devModel) != "" {
+			m.devEffort = ""
+			m.step = stepQAAgent
+		} else {
+			m.step = stepDevEffort
+		}
 		m.cursor = 0
 		return
 	}
@@ -246,7 +251,12 @@ func (m *configureModel) applyModelChoice(id string) {
 	} else {
 		m.qaModel = id
 	}
-	m.step = stepQAEffort
+	if agy.ModelEffort(m.qaModel) != "" {
+		m.qaEffort = ""
+		m.advanceToActivateOrConfirm()
+	} else {
+		m.step = stepQAEffort
+	}
 	m.cursor = 0
 }
 
@@ -257,6 +267,16 @@ func (m *configureModel) advanceToActivateOrConfirm() {
 		return
 	}
 	m.step = stepConfirm
+}
+
+func stepBackFromRole(agent, model string, modelStep, effortStep, agentStep cfgStep) cfgStep {
+	if agent != "agy" {
+		return agentStep
+	}
+	if agy.ModelEffort(model) != "" {
+		return modelStep
+	}
+	return effortStep
 }
 
 func (m *configureModel) prevStep() {
@@ -270,28 +290,18 @@ func (m *configureModel) prevStep() {
 	case stepDevEffort:
 		m.step = stepDevModel
 	case stepQAAgent:
-		if m.devAgent == "agy" {
-			m.step = stepDevEffort
-		} else {
-			m.step = stepDevAgent
-		}
+		m.step = stepBackFromRole(m.devAgent, m.devModel, stepDevModel, stepDevEffort, stepDevAgent)
 	case stepQAModel:
 		m.step = stepQAAgent
 	case stepQAEffort:
 		m.step = stepQAModel
 	case stepActivate:
-		if m.qaAgent == "agy" {
-			m.step = stepQAEffort
-		} else {
-			m.step = stepQAAgent
-		}
+		m.step = stepBackFromRole(m.qaAgent, m.qaModel, stepQAModel, stepQAEffort, stepQAAgent)
 	case stepConfirm:
 		if m.profileName != "" {
 			m.step = stepActivate
-		} else if m.qaAgent == "agy" {
-			m.step = stepQAEffort
 		} else {
-			m.step = stepQAAgent
+			m.step = stepBackFromRole(m.qaAgent, m.qaModel, stepQAModel, stepQAEffort, stepQAAgent)
 		}
 	}
 }

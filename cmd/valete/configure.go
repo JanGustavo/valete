@@ -191,14 +191,20 @@ func buildRolesFromFlags(cmd *cobra.Command, opts configureOptions, cfg config.C
 
 	if opts.devModel != "" {
 		baseDev.Model = opts.devModel
+		if !cmd.Flags().Changed("dev-effort") && agy.ValidateModelEffort(baseDev.Model, baseDev.Effort) != nil {
+			baseDev.Effort = ""
+		}
 	}
 	if opts.qaModel != "" {
 		baseQA.Model = opts.qaModel
+		if !cmd.Flags().Changed("qa-effort") && agy.ValidateModelEffort(baseQA.Model, baseQA.Effort) != nil {
+			baseQA.Effort = ""
+		}
 	}
-	if opts.devEffort != "" {
+	if cmd.Flags().Changed("dev-effort") || opts.devEffort != "" {
 		baseDev.Effort = opts.devEffort
 	}
-	if opts.qaEffort != "" {
+	if cmd.Flags().Changed("qa-effort") || opts.qaEffort != "" {
 		baseQA.Effort = opts.qaEffort
 	}
 	if opts.devFallback != "" {
@@ -216,6 +222,19 @@ func buildRolesFromFlags(cmd *cobra.Command, opts configureOptions, cfg config.C
 	if len(opts.allow) > 0 {
 		baseDev.Allow = append(baseDev.Allow, opts.allow...)
 		baseQA.Allow = append(baseQA.Allow, opts.allow...)
+	}
+	for _, entry := range []struct {
+		name string
+		role config.RoleConfig
+	}{
+		{"dev", baseDev},
+		{"qa", baseQA},
+	} {
+		if entry.role.Agent == "agy" {
+			if err := agy.ValidateModelEffort(entry.role.Model, entry.role.Effort); err != nil {
+				return config.RoleConfig{}, config.RoleConfig{}, fmt.Errorf("%s: %w", entry.name, err)
+			}
+		}
 	}
 	return baseDev, baseQA, nil
 }

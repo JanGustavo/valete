@@ -43,6 +43,11 @@ func (a *Agent) Name() string { return "agy" }
 
 // Send implementa agent.Agent executando um turno único do agy.
 func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event, error) {
+	model, effort := a.resolveModelAndEffort(req)
+	if err := ValidateModelEffort(model, effort); err != nil {
+		return nil, err
+	}
+
 	args := a.args(req)
 	dir := a.directory(req)
 

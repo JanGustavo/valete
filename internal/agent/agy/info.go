@@ -43,6 +43,9 @@ func (a *Agent) Info(ctx context.Context) (agent.Info, error) {
 	}
 	info.Model = a.model
 	info.Effort = a.effort
+	if info.Effort == "" {
+		info.Effort = ModelEffort(a.model)
+	}
 
 	a.storeInfo(info)
 	return cloneInfo(info), nil

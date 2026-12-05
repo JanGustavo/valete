@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jangustavo/valete/internal/agent"
+	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/config"
 	"github.com/jangustavo/valete/internal/handoff"
 	"github.com/jangustavo/valete/internal/orchestrator"
@@ -86,6 +87,9 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	if err := checkAgentFlags(devRole.name, devRole.model, qaRole.name, qaRole.model); err != nil {
 		return withExitCode(exitUsage, fmt.Errorf("%s: %w", opts.cmdName, err))
 	}
+	if err := validateRoleEfforts(devRole, qaRole); err != nil {
+		return withExitCode(exitUsage, fmt.Errorf("%s: %w", opts.cmdName, err))
+	}
 
 	usesAgy := devRole.name == "agy" || qaRole.name == "agy"
 	effectiveTimeout, raised := resolveTimeout(opts.timeout, usesAgy)
@@ -109,16 +113,18 @@ func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error 
 	if usesAgy {
 		insp := deps.newInspector(opts.workDir)
 		if devRole.name == "agy" {
-			devRole.model, err = validateAndResolveModel(ctx, insp, "dev", devRole.model, devRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
+			resolved, err := validateAndResolveModel(ctx, insp, "dev", devRole.model, devRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
 			if err != nil {
 				return fmt.Errorf("%s: %w", opts.cmdName, err)
 			}
+			devRole = applyResolvedModel(devRole, resolved)
 		}
 		if qaRole.name == "agy" {
-			qaRole.model, err = validateAndResolveModel(ctx, insp, "qa", qaRole.model, qaRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
+			resolved, err := validateAndResolveModel(ctx, insp, "qa", qaRole.model, qaRole.fallbackModel, warnPct, opts.skipModelCheck, errOut)
 			if err != nil {
 				return fmt.Errorf("%s: %w", opts.cmdName, err)
 			}
+			qaRole = applyResolvedModel(qaRole, resolved)
 		}
 	}
 
@@ -377,14 +383,40 @@ func mergeRoleOptions(cmd *cobra.Command, role string, opts execOptions, cfg con
 	if out.name == "" {
 		out.name = "fake"
 	}
-	if cmd.Flags().Changed(flagModel) || (opts.resumeTaskID != "" && modelFlag != "") || (out.model == "" && modelFlag != "") {
+	modelChanged := cmd.Flags().Changed(flagModel) || (opts.resumeTaskID != "" && modelFlag != "") || (out.model == "" && modelFlag != "")
+	if modelChanged {
 		out.model = modelFlag
 	}
 	if cmd.Flags().Changed(flagEffort) || (out.effort == "" && effortFlag != "") {
 		out.effort = effortFlag
+	} else if modelChanged && agy.ValidateModelEffort(out.model, out.effort) != nil {
+		out.effort = ""
 	}
 	if len(opts.allow) > 0 {
 		out.allow = append(out.allow, opts.allow...)
 	}
 	return out, nil
+}
+
+func validateRoleEfforts(roles ...roleOptions) error {
+	for _, r := range roles {
+		if r.name != "agy" {
+			continue
+		}
+		if err := agy.ValidateModelEffort(r.model, r.effort); err != nil {
+			return fmt.Errorf("%s: %w", r.role, err)
+		}
+	}
+	return nil
+}
+
+func applyResolvedModel(r roleOptions, resolved string) roleOptions {
+	if resolved == r.model {
+		return r
+	}
+	r.model = resolved
+	if agy.ValidateModelEffort(r.model, r.effort) != nil {
+		r.effort = ""
+	}
+	return r
 }

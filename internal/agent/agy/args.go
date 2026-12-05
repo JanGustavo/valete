@@ -2,10 +2,75 @@ package agy
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/jangustavo/valete/internal/agent"
 )
+
+var effortSuffixes = []string{"xhigh", "medium", "high", "low", "max"}
+
+// ModelEffort extrai o esforço codificado no sufixo do ID do modelo
+// (ex.: "claude-sonnet-5-5-low" -> "low"), ou "" se o ID não tiver sufixo.
+func ModelEffort(model string) string {
+	norm := strings.ToLower(strings.TrimSpace(model))
+	for _, s := range effortSuffixes {
+		if strings.HasSuffix(norm, "-"+s) {
+			return s
+		}
+	}
+	return ""
+}
+
+// ModelEffortConflictError indica que o modelo já traz um esforço no sufixo do ID
+// diferente do esforço solicitado via --effort ou configuração.
+type ModelEffortConflictError struct {
+	Model       string
+	ModelEffort string
+	Effort      string
+}
+
+func (e *ModelEffortConflictError) Error() string {
+	wantEffort := strings.ToLower(strings.TrimSpace(e.Effort))
+	trimmed := strings.TrimSpace(e.Model)
+	altModel := trimmed
+	if len(trimmed) > len(e.ModelEffort) {
+		altModel = trimmed[:len(trimmed)-len(e.ModelEffort)] + wantEffort
+	}
+	return fmt.Sprintf(
+		"agy: modelo %q já define esforço %q no ID e conflita com effort %q; remova --effort ou use --model %s",
+		e.Model, e.ModelEffort, e.Effort, altModel,
+	)
+}
+
+// Permanent marca conflito modelo/esforço como erro determinístico sem retry.
+func (e *ModelEffortConflictError) Permanent() bool { return true }
+
+// ValidateModelEffort verifica se model e effort são compatíveis entre si.
+func ValidateModelEffort(model, effort string) error {
+	modelEffort := ModelEffort(model)
+	normEffort := strings.ToLower(strings.TrimSpace(effort))
+	if modelEffort == "" || normEffort == "" || modelEffort == normEffort {
+		return nil
+	}
+	return &ModelEffortConflictError{
+		Model:       model,
+		ModelEffort: modelEffort,
+		Effort:      effort,
+	}
+}
+
+func (a *Agent) resolveModelAndEffort(req agent.Request) (string, string) {
+	model := req.Model
+	if model == "" {
+		model = a.model
+	}
+	effort := req.Effort
+	if effort == "" {
+		effort = a.effort
+	}
+	return model, effort
+}
 
 func (a *Agent) args(req agent.Request) []string {
 	args := []string{"-p", req.Prompt, "--output-format", "stream-json"}
@@ -13,17 +78,9 @@ func (a *Agent) args(req agent.Request) []string {
 		args = append(args, "--conversation", req.SessionID)
 	}
 
-	model := req.Model
-	if model == "" {
-		model = a.model
-	}
+	model, effort := a.resolveModelAndEffort(req)
 	if model != "" {
 		args = append(args, "--model", model)
-	}
-
-	effort := req.Effort
-	if effort == "" {
-		effort = a.effort
 	}
 	if effort != "" {
 		args = append(args, "--effort", effort)

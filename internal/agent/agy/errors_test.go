@@ -210,3 +210,51 @@ func TestConversationNotFoundMarker(t *testing.T) {
 		t.Fatal("ConversationNotFoundError.ConversationNotFound() = false")
 	}
 }
+
+func TestModelEffortAndConflictValidation(t *testing.T) {
+	cases := []struct {
+		model string
+		want  string
+	}{
+		{"claude-sonnet-5-5-low", "low"},
+		{"gemini-4-hydrogen-medium", "medium"},
+		{"claude-opus-5-5-high", "high"},
+		{"gemini-4-neon-xhigh", "xhigh"},
+		{"custom-max", "max"},
+		{"gemini-pro-orchestrator", ""},
+		{"gemini-pro-orchestrator-neon", ""},
+		{"", ""},
+	}
+	for _, tc := range cases {
+		if got := ModelEffort(tc.model); got != tc.want {
+			t.Errorf("ModelEffort(%q) = %q, quer %q", tc.model, got, tc.want)
+		}
+	}
+
+	if err := ValidateModelEffort("claude-sonnet-5-5-low", "low"); err != nil {
+		t.Fatalf("esforço coincidente falhou: %v", err)
+	}
+	if err := ValidateModelEffort("claude-sonnet-5-5-low", ""); err != nil {
+		t.Fatalf("esforço vazio falhou: %v", err)
+	}
+	if err := ValidateModelEffort("gemini-pro-orchestrator", "high"); err != nil {
+		t.Fatalf("modelo sem sufixo falhou: %v", err)
+	}
+
+	runner := &fakeRunner{}
+	a := &Agent{runner: runner, model: "claude-sonnet-5-5-low", effort: "high"}
+	_, err := a.Send(context.Background(), agent.Request{Prompt: "oi"})
+	if err == nil {
+		t.Fatal("esperava erro de conflito modelo/esforço")
+	}
+	var conflict *ModelEffortConflictError
+	if !errors.As(err, &conflict) || !conflict.Permanent() {
+		t.Fatalf("erro = %v, quer *ModelEffortConflictError permanente", err)
+	}
+	if !strings.Contains(err.Error(), "claude-sonnet-5-5-high") {
+		t.Fatalf("sugestão ausente no erro: %v", err)
+	}
+	if runner.calls != 0 {
+		t.Fatalf("runner não deveria ser iniciado em erro de conflito (calls=%d)", runner.calls)
+	}
+}

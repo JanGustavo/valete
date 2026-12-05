@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.1 (2026-12-05)
+
+### Correções
+- **Conflito entre modelo e `--effort` no `agy`**:
+  - `internal/agent/agy`: adicionados `ModelEffort` e `ValidateModelEffort` (`ModelEffortConflictError` permanente), evitando retentativas desnecessárias e inferindo o esforço no `Info()` quando `effort` vem vazio em modelos com sufixo (`-low`, `-medium`, `-high`, `-xhigh`, `-max`).
+  - `valete configure` (TUI e flags): pula automaticamente a etapa de esforço no assistente quando o modelo escolhido já define o esforço no ID, limpa `effort` obsoleto ao trocar o modelo de um perfil e rejeita conflitos explícitos (`exitUsage`).
+  - `valete run` / `valete resume`: valida compatibilidade modelo/esforço antes de acionar os agentes e limpa `effort` incompatível ao trocar modelo por flag ou `fallback_model`.
+
 ## v0.6.0 (2026-12-05)
 
 ### Novidades

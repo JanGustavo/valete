@@ -197,3 +197,16 @@ func TestParseModelsFallback(t *testing.T) {
 		t.Fatalf("models = %#v, quer %#v", models, want)
 	}
 }
+
+func TestInfoInfersEffortFromModel(t *testing.T) {
+	runner := replayedRunner(t, "usage.json")
+	a := &Agent{runner: runner, model: "claude-sonnet-5-5-low"}
+
+	info, err := a.Info(context.Background())
+	if err != nil {
+		t.Fatalf("Info: %v", err)
+	}
+	if info.Effort != "low" {
+		t.Fatalf("info.Effort = %q, quer low", info.Effort)
+	}
+}
