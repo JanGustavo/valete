@@ -34,7 +34,7 @@ func newDoctorCmd(dir string, deps cliDeps) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Verifica agy, autenticação, cota, permissões, clipboard e config",
+		Short: "Verifica agy, autenticação, cota, permissões, clipboard, config e copilot",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := runDoctorChecks(cmd.Context(), dir, configPath, deps)
 			out := cmd.OutOrStdout()

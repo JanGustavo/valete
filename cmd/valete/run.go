@@ -45,7 +45,7 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do agy para o QA (ex.: gemini-4-hydrogen-low)")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")
 	cmd.Flags().StringVar(&opts.qaEffort, "qa-effort", "", "esforço do QA (low|medium|high|xhigh|max)")
-	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo em `agy models`")
+	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo via agy models")
 	cmd.Flags().StringVar(&opts.workDir, "workdir", "", "diretório de trabalho dos agentes (padrão: diretório atual)")
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout da tarefa inteira")
 	cmd.Flags().StringVar(&opts.logDir, "log-dir", "", "diretório dos logs por turno (padrão: <workdir>/.valete/logs)")

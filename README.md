@@ -53,7 +53,7 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 ## Comandos
 
 ```sh
-valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard e git
+valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
 valete run --goal "criar parser" --tui --copy
@@ -75,6 +75,15 @@ O clipboard tenta **OSC 52** primeiro (com suporte a `tmux`) e usa `wl-copy`,
 `xclip`, `xsel` ou `pbcopy` como fallback. Defina `VALETE_CLIPBOARD=native` para
 priorizar a ferramenta nativa do sistema (útil no Wayland/COSMIC caso o terminal
 não interprete OSC 52).
+
+### Exemplo rápido de ponta a ponta (sem gastar cota)
+
+```sh
+tmp=$(mktemp -d)
+./valete run --workdir "$tmp" --goal "criar parser" --json
+./valete status
+./valete logs --workdir "$tmp"
+```
 
 ## Configuração (`.valete/config.json`)
 
