@@ -28,6 +28,27 @@ func loadHubSnapshot(ctx context.Context, dir string) (hubSnapshot, error) {
 	if profileLabel == "" {
 		profileLabel = "(raiz / padrão)"
 	}
+	var profItems []profileSummaryItem
+	var profTags []string
+	for _, name := range cfg.PresetNames() {
+		p := cfg.Presets[name]
+		active := cfg.DefaultPreset == name
+		profItems = append(profItems, profileSummaryItem{
+			name:   name,
+			active: active,
+			dev:    formatRoleSummary(p.Dev),
+			qa:     formatRoleSummary(p.QA),
+		})
+		if active {
+			profTags = append(profTags, "*"+name)
+		} else {
+			profTags = append(profTags, name)
+		}
+	}
+	profilesLine := "nenhum perfil salvo ainda"
+	if len(profTags) > 0 {
+		profilesLine = strings.Join(profTags, ", ")
+	}
 
 	store := state.NewFileStore(dir)
 	tasks, _ := store.List(ctx)
@@ -66,6 +87,8 @@ func loadHubSnapshot(ctx context.Context, dir string) (hubSnapshot, error) {
 	return hubSnapshot{
 		dir:          dir,
 		profileLabel: profileLabel,
+		profilesLine: profilesLine,
+		profiles:     profItems,
 		devSummary:   formatRoleSummary(devCfg),
 		qaSummary:    formatRoleSummary(qaCfg),
 		qaSession:    qaSessionLabel,
@@ -134,4 +157,32 @@ func openContextInEditor(ctx context.Context, dir, scope string) error {
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
 	return c.Run()
+}
+
+func activateSavedProfile(dir, name string) error {
+	cfg, path, err := config.Load("", dir)
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		path = config.DefaultPath(dir)
+	}
+	if err := cfg.UsePreset(name); err != nil {
+		return err
+	}
+	return config.Save(path, cfg)
+}
+
+func deleteSavedProfile(dir, name string) error {
+	cfg, path, err := config.Load("", dir)
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		path = config.DefaultPath(dir)
+	}
+	if err := cfg.DeletePreset(name); err != nil {
+		return err
+	}
+	return config.Save(path, cfg)
 }

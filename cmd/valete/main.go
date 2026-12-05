@@ -97,9 +97,9 @@ Contextos vivos em .valete/{context,dev-context,qa-context}.md (gerenciáveis ma
 via IA com 'valete context ai'); o QA mantém memória entre tarefas do projeto (--fresh-qa ignora).
 Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.
 
-Rode apenas 'valete' em um terminal interativo para abrir a Central do Projeto!
+Rode apenas 'valete' em um terminal interativo para abrir a Central do Projeto (tarefas, perfis e contextos)!
 Primeira vez usando o Valete? Rode: valete first-use
-Para criar e alternar perfis (economico, desempenho...): valete configure | valete profile
+Para criar, editar e alternar múltiplos perfis sem sobrescrever: valete configure | valete profile
 Para contextos (Projeto, Dev, QA) e memória do QA: valete context [show|init|add|edit|ai|reset-qa]`,
 		Example: `  valete
   valete first-use

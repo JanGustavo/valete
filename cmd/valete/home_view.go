@@ -42,6 +42,8 @@ func (m homeModel) View() string {
 	case hubScreenContextAI:
 		sc := contextTabScopes[m.tab]
 		body = m.renderPromptModal(fmt.Sprintf("✦ REFATORAR / ATUALIZAR CONTEXTO VIA IA (%s)", strings.ToUpper(sc)), "Peça o que o agente deve adicionar, organizar ou refatorar neste contexto:", innerW)
+	case hubScreenProfiles:
+		body = m.renderProfilesBody(innerW)
 	}
 
 	if m.statusMsg != "" {
@@ -93,7 +95,7 @@ func (m homeModel) renderMenuBody(innerW int) string {
 	lines = append(lines,
 		titleSt.Render("Estado do Repositório"),
 		lblSt.Render("Diretório:")+sp+valSt.Render(truncateText(m.snap.dir, max(20, innerW-12))),
-		lblSt.Render("Perfil:")+sp+valSt.Render(m.snap.profileLabel),
+		lblSt.Render("Perfil ativo:")+sp+valSt.Render(m.snap.profileLabel)+sp+lblSt.Render("(salvos: "+truncateText(m.snap.profilesLine, max(16, innerW-36))+")"),
 		lblSt.Render("Dev (♥):")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(truncateText(m.snap.devSummary, max(20, innerW-10))),
 		lblSt.Render("QA  (♠):")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(truncateText(m.snap.qaSummary, max(20, innerW-10))),
 		lblSt.Render("Memória QA:")+sp+lipgloss.NewStyle().Foreground(cfgGreen).Background(cfgCard).Render(m.snap.qaSession),
@@ -182,14 +184,38 @@ func (m homeModel) renderPromptModal(title, subtitle string, innerW int) string 
 	}, "\n")
 }
 
+func (m homeModel) renderProfilesBody(innerW int) string {
+	titleSt := lipgloss.NewStyle().Foreground(cfgGold).Background(cfgCard).Bold(true)
+	subSt := lipgloss.NewStyle().Foreground(cfgMuted).Background(cfgCard)
+
+	var options []string
+	for _, p := range m.snap.profiles {
+		tag := ""
+		if p.active {
+			tag = " [ATIVO]"
+		}
+		options = append(options, fmt.Sprintf("%s%s  —  dev: %s | qa: %s", p.name, tag, p.dev, p.qa))
+	}
+	options = append(options, "+ Criar novo perfil / editar existente (abre assistente configure)")
+
+	return strings.Join([]string{
+		titleSt.Render("Perfis Salvos em .valete/config.json"),
+		subSt.Render("Selecione um perfil existente com Enter para ativá-lo sem sobrescrever os demais."),
+		"",
+		renderScrollableChoiceList(options, m.cursor, innerW, 10),
+	}, "\n")
+}
+
 func (m homeModel) footerHint() string {
 	switch m.screen {
 	case hubScreenContext:
 		return "←/→ ou Tab alternar aba (Projeto/Dev/QA) • ↑/↓ rolar • a adicionar • r IA refatorar • e editor • Esc voltar"
+	case hubScreenProfiles:
+		return "↑/↓ navegar • Enter ativar perfil selecionado • n assistente de novo perfil • d remover • Esc voltar"
 	case hubScreenGoalInput, hubScreenContextAdd, hubScreenContextAI:
 		return "Enter confirmar • Esc cancelar"
 	default:
-		return "↑/↓ navegar • Enter selecionar • n nova tarefa • c contextos • q sair"
+		return "↑/↓ navegar • Enter selecionar • n nova tarefa • p perfis • c contextos • q sair"
 	}
 }
 

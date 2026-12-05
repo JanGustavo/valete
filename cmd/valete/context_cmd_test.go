@@ -145,3 +145,39 @@ func TestHomeHubAutoBootstrapsResumesAndEditsContext(t *testing.T) {
 		t.Fatalf("ação escolhida = %+v, quer resume task-pendente-1", m.chosen)
 	}
 }
+
+func TestHomeHubProfileSwitcherPreservesAllProfiles(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	if _, _, err := execute(t, dir, "configure", "--profile", "economico", "--dev", "fake", "--qa", "fake", "-y"); err != nil {
+		t.Fatalf("configure economico: %v", err)
+	}
+	if _, _, err := execute(t, dir, "configure", "--profile", "desempenho", "--dev", "fake", "--qa", "fake", "--activate=false", "-y"); err != nil {
+		t.Fatalf("configure desempenho: %v", err)
+	}
+
+	snap, err := loadHubSnapshot(ctx, dir)
+	if err != nil {
+		t.Fatalf("loadHubSnapshot: %v", err)
+	}
+	if len(snap.profiles) != 2 || snap.profileLabel != "economico" {
+		t.Fatalf("snapshot inesperado: label=%q profiles=%+v", snap.profileLabel, snap.profiles)
+	}
+
+	m := newHomeModel(ctx, dir, defaultDeps(), snap)
+	send := func(msg tea.Msg) {
+		next, _ := m.Update(msg)
+		m = next.(homeModel)
+	}
+
+	// Abre tela de perfis ('p') e seleciona "desempenho" (index 0 na ordem alfabética).
+	send(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	if !strings.Contains(m.View(), "desempenho") || !strings.Contains(m.View(), "economico") {
+		t.Fatalf("tela de perfis sem ambos os perfis:\n%s", m.View())
+	}
+	send(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.snap.profileLabel != "desempenho" || len(m.snap.profiles) != 2 {
+		t.Fatalf("esperava desempenho ativo mantendo 2 perfis, got label=%q profiles=%+v", m.snap.profileLabel, m.snap.profiles)
+	}
+}

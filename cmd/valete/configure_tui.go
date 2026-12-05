@@ -14,7 +14,9 @@ import (
 type cfgStep int
 
 const (
-	stepProfileName cfgStep = iota
+	stepProfileAction cfgStep = iota
+	stepSelectExisting
+	stepProfileName
 	stepDevAgent
 	stepDevModel
 	stepDevEffort
@@ -25,30 +27,43 @@ const (
 	stepConfirm
 )
 
+type cfgActionMode int
+
+const (
+	modeCreate cfgActionMode = iota
+	modeSwitch
+	modeEdit
+)
+
 type configureResult struct {
 	ProfileName string
 	Dev         config.RoleConfig
 	QA          config.RoleConfig
 	Activate    bool
+	SwitchOnly  bool
 	Confirmed   bool
 }
 
 type configureModel struct {
-	step        cfgStep
-	targetPath  string
-	models      []agy.ModelInfo
-	width       int
-	height      int
-	profileName string
-	devAgent    string
-	devModel    string
-	devEffort   string
-	qaAgent     string
-	qaModel     string
-	qaEffort    string
-	activate    bool
-	confirmed   bool
-	cancelled   bool
+	step            cfgStep
+	actionMode      cfgActionMode
+	editingExisting bool
+	existing        config.Config
+	targetPath      string
+	models          []agy.ModelInfo
+	width           int
+	height          int
+	profileName     string
+	devAgent        string
+	devModel        string
+	devEffort       string
+	qaAgent         string
+	qaModel         string
+	qaEffort        string
+	activate        bool
+	switchOnly      bool
+	confirmed       bool
+	cancelled       bool
 
 	textInput string
 	filter    string
@@ -57,15 +72,15 @@ type configureModel struct {
 }
 
 func newConfigureModel(targetPath string, existing config.Config, models []agy.ModelInfo) configureModel {
-	suggested := "economico"
-	if _, exists := existing.Presets["economico"]; exists {
-		suggested = "desempenho"
-	}
-	if _, exists := existing.Presets[suggested]; exists {
-		suggested = ""
+	suggested := suggestNextProfileName(existing)
+	initialStep := stepProfileName
+	if len(existing.Presets) > 0 {
+		initialStep = stepProfileAction
 	}
 	return configureModel{
-		step:        stepProfileName,
+		step:        initialStep,
+		actionMode:  modeCreate,
+		existing:    existing,
 		targetPath:  targetPath,
 		models:      models,
 		width:       92,
@@ -75,6 +90,20 @@ func newConfigureModel(targetPath string, existing config.Config, models []agy.M
 		qaAgent:     "agy",
 		activate:    true,
 		profileName: suggested,
+	}
+}
+
+func suggestNextProfileName(existing config.Config) string {
+	for _, cand := range []string{"economico", "desempenho", "rapido", "revisao"} {
+		if _, ok := existing.Presets[cand]; !ok {
+			return cand
+		}
+	}
+	for i := len(existing.Presets) + 1; ; i++ {
+		cand := fmt.Sprintf("perfil-%d", i)
+		if _, ok := existing.Presets[cand]; !ok {
+			return cand
+		}
 	}
 }
 
@@ -104,13 +133,73 @@ func (m configureModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	switch m.step {
+	case stepProfileAction:
+		var quit bool
+		m.handleListChoice(key, 3, func(idx int) {
+			switch idx {
+			case 0:
+				m.actionMode = modeCreate
+				m.editingExisting = false
+				m.textInput = suggestNextProfileName(m.existing)
+				m.step = stepProfileName
+				m.cursor = 0
+			case 1:
+				m.actionMode = modeSwitch
+				m.step = stepSelectExisting
+				m.cursor = 0
+			case 2:
+				m.actionMode = modeEdit
+				m.step = stepSelectExisting
+				m.cursor = 0
+			}
+		})
+		if quit {
+			return m, tea.Quit
+		}
+	case stepSelectExisting:
+		names := m.existing.PresetNames()
+		var quit bool
+		m.handleListChoice(key, len(names), func(idx int) {
+			chosen := names[idx]
+			m.profileName = chosen
+			if m.actionMode == modeSwitch {
+				m.switchOnly = true
+				m.confirmed = true
+				quit = true
+				return
+			}
+			m.editingExisting = true
+			p := m.existing.Presets[chosen]
+			m.devAgent = firstNonEmpty(p.Dev.Agent, "agy")
+			m.devModel = p.Dev.Model
+			m.devEffort = p.Dev.Effort
+			m.qaAgent = firstNonEmpty(p.QA.Agent, "agy")
+			m.qaModel = p.QA.Model
+			m.qaEffort = p.QA.Effort
+			m.activate = m.existing.DefaultPreset == "" || m.existing.DefaultPreset == chosen
+			m.step = stepDevAgent
+			m.cursor = 0
+		})
+		if quit {
+			return m, tea.Quit
+		}
 	case stepProfileName:
 		switch key {
 		case "enter":
 			name := strings.TrimSpace(m.textInput)
+			if name == "" {
+				m.errMsg = "informe um nome para o perfil (ex.: economico, desempenho)"
+				return m, nil
+			}
 			if strings.ContainsAny(name, `/\ `) {
 				m.errMsg = "use apenas letras, números, '-' ou '_'"
 				return m, nil
+			}
+			if !m.editingExisting {
+				if _, exists := m.existing.Presets[name]; exists {
+					m.errMsg = fmt.Sprintf("perfil %q já existe; escolha outro nome ou volte (Ctrl+B) para editar/ativar", name)
+					return m, nil
+				}
 			}
 			m.profileName = name
 			m.step = stepDevAgent
@@ -282,9 +371,19 @@ func stepBackFromRole(agent, model string, modelStep, effortStep, agentStep cfgS
 func (m *configureModel) prevStep() {
 	m.cursor = 0
 	switch m.step {
+	case stepSelectExisting:
+		m.step = stepProfileAction
+	case stepProfileName:
+		if len(m.existing.Presets) > 0 {
+			m.step = stepProfileAction
+		}
 	case stepDevAgent:
-		m.step = stepProfileName
-		m.textInput = m.profileName
+		if m.editingExisting {
+			m.step = stepSelectExisting
+		} else {
+			m.step = stepProfileName
+			m.textInput = m.profileName
+		}
 	case stepDevModel:
 		m.step = stepDevAgent
 	case stepDevEffort:
@@ -347,8 +446,9 @@ func (m configureModel) result() configureResult {
 			Model:  m.qaModel,
 			Effort: m.qaEffort,
 		},
-		Activate:  m.activate,
-		Confirmed: m.confirmed,
+		Activate:   m.activate,
+		SwitchOnly: m.switchOnly,
+		Confirmed:  m.confirmed,
 	}
 }
 

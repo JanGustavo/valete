@@ -131,13 +131,15 @@ tmp=$(mktemp -d)
 
 ## Configuração (`.valete/config.json`) e Perfis
 
-Crie perfis nomeados sem editar JSON manualmente usando o assistente interativo:
+Crie, edite e alterne entre vários perfis nomeados sem sobrescrever os anteriores usando o assistente interativo (ou a tecla `p` dentro da Central `valete`):
 
 ```sh
 valete configure
 ```
 
-Ou via flags (por exemplo, criando um perfil econômico e outro de desempenho):
+Quando já houver perfis salvos, o assistente pergunta se você quer **criar um novo perfil** (sugerindo um nome livre e bloqueando colisão), **alternar qual perfil fica ativo** ou **editar um existente**, permitindo manter o perfil atual como padrão se preferir.
+
+Via flags (por exemplo, criando um perfil econômico e outro de desempenho):
 
 ```sh
 valete configure --profile economico  --dev agy --qa agy --dev-model gemini-4-hydrogen-low  --qa-model gemini-4-hydrogen-low  --dev-effort low
@@ -247,7 +249,7 @@ Por padrão, o adapter `agy` libera apenas comandos locais seguros:
 ## Documentação adicional
 
 - [docs/INVESTIGACAO.md](docs/INVESTIGACAO.md): revisão técnica (fluxo, modelos, Copilot CLI, usabilidade)
-- [docs/FASE3.md](docs/FASE3.md): guia de contrato para o adapter Claude Code
+- [docs/FASE3.md](docs/FASE3.md): guia único de validação, contrato do adapter Claude Code (Fase 3) e roadmap pós-Fase 3 (notificações Linux e extensão VS Code)
 - [docs/adr/](docs/adr/): decisões arquiteturais registradas
 
 ## Testes

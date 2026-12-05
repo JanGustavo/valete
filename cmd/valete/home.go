@@ -37,11 +37,21 @@ const (
 	hubScreenContext
 	hubScreenContextAdd
 	hubScreenContextAI
+	hubScreenProfiles
 )
+
+type profileSummaryItem struct {
+	name   string
+	active bool
+	dev    string
+	qa     string
+}
 
 type hubSnapshot struct {
 	dir          string
 	profileLabel string
+	profilesLine string
+	profiles     []profileSummaryItem
 	devSummary   string
 	qaSummary    string
 	qaSession    string
@@ -104,7 +114,7 @@ func (m homeModel) menuItems() []hubMenuItem {
 	items = append(items,
 		hubMenuItem{label: "▶ Iniciar nova tarefa agora", open: hubScreenGoalInput},
 		hubMenuItem{label: "📝 Contextos do Projeto, Dev (♥) e QA (♠)  [ver / editar / IA]", open: hubScreenContext},
-		hubMenuItem{label: "⚙ Configurar perfil e modelos (economico, desempenho...)", kind: hubActionConfigure},
+		hubMenuItem{label: "⇄ Perfis e modelos (alternar ativo • criar novo • excluir)", open: hubScreenProfiles},
 		hubMenuItem{label: "📖 Guia rápido de uso", kind: hubActionGuide},
 		hubMenuItem{label: "✕ Sair", kind: hubActionQuit},
 	)
@@ -164,6 +174,9 @@ func (m homeModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "c":
 			m.screen = hubScreenContext
 			m.scroll = 0
+		case "p":
+			m.screen = hubScreenProfiles
+			m.cursor = 0
 		case "n":
 			m.screen = hubScreenGoalInput
 			m.input = ""
@@ -173,6 +186,7 @@ func (m homeModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.screen = it.open
 				m.input = ""
 				m.scroll = 0
+				m.cursor = 0
 				return m, nil
 			}
 			if it.kind == hubActionResume && m.snap.resumable != nil {
@@ -186,6 +200,8 @@ func (m homeModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleInputScreen(msg)
 	case hubScreenContext:
 		return m.handleContextScreen(key)
+	case hubScreenProfiles:
+		return m.handleProfilesScreen(key)
 	}
 	return m, nil
 }
@@ -288,6 +304,60 @@ func (m homeModel) handleContextScreen(key string) (tea.Model, tea.Cmd) {
 			m.snap = refreshed
 		}
 		m.statusMsg = "memória persistente do QA reiniciada!"
+	}
+	return m, nil
+}
+
+func (m homeModel) handleProfilesScreen(key string) (tea.Model, tea.Cmd) {
+	total := len(m.snap.profiles) + 1 // +1 para "+ Criar novo perfil"
+	switch key {
+	case "ctrl+c":
+		m.chosen = hubAction{kind: hubActionQuit}
+		return m, tea.Quit
+	case "esc", "b", "q":
+		m.screen = hubScreenMenu
+		m.cursor = 0
+		m.statusMsg = ""
+	case "up", "k":
+		if m.cursor > 0 {
+			m.cursor--
+		}
+	case "down", "j":
+		if m.cursor+1 < total {
+			m.cursor++
+		}
+	case "n", "a":
+		m.chosen = hubAction{kind: hubActionConfigure}
+		return m, tea.Quit
+	case "d", "x":
+		if m.cursor < len(m.snap.profiles) {
+			target := m.snap.profiles[m.cursor].name
+			if err := deleteSavedProfile(m.dir, target); err != nil {
+				m.statusMsg = "erro: " + err.Error()
+			} else {
+				if refreshed, err := loadHubSnapshot(m.ctx, m.dir); err == nil {
+					m.snap = refreshed
+				}
+				if m.cursor >= len(m.snap.profiles)+1 {
+					m.cursor = max(0, len(m.snap.profiles))
+				}
+				m.statusMsg = fmt.Sprintf("perfil %q removido", target)
+			}
+		}
+	case "enter":
+		if m.cursor == len(m.snap.profiles) {
+			m.chosen = hubAction{kind: hubActionConfigure}
+			return m, tea.Quit
+		}
+		target := m.snap.profiles[m.cursor].name
+		if err := activateSavedProfile(m.dir, target); err != nil {
+			m.statusMsg = "erro: " + err.Error()
+		} else {
+			if refreshed, err := loadHubSnapshot(m.ctx, m.dir); err == nil {
+				m.snap = refreshed
+			}
+			m.statusMsg = fmt.Sprintf("perfil %q ativado (demais perfis mantidos)!", target)
+		}
 	}
 	return m, nil
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.9.1 (2026-12-05)
+
+### Correções, Melhorias e Documentação de Fechamento da Fase 2
+- **Múltiplos perfis sem sobrescrita acidental (`valete configure` e Central `valete`)**:
+  - Quando já há perfis salvos, `valete configure` exibe todos os existentes e permite escolher entre **criar novo perfil** (sugerindo sempre um nome livre e bloqueando colisão), **alternar qual perfil existente fica ativo** ou **editar um perfil existente**, além de permitir manter o perfil atual como padrão ao salvar um novo.
+  - Central Interativa `valete`: exibe a lista de perfis salvos no cabeçalho e ganha tela dedicada de perfis (`p`) para alternar o ativo com `Enter`, criar novos (`n`) ou remover (`d`).
+- **Guia único para a Fase 3 (`docs/FASE3.md`) + `README.md`, `first-use` e `--help`**:
+  - Roteiro completo de validação e pontos de conexão para implementação do adapter `internal/agent/claude`, além do mapeamento pós-Fase 3 (notificações nativas no Linux e extensão para VS Code).
+
 ## v0.9.0 (2026-12-05)
 
 ### Novidades

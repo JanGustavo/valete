@@ -77,11 +77,11 @@ valete resume <task-id> --allow "go mod tidy"
 
 ## 5. Automatize com `valete configure` e `valete profile`
 
-Sem editar JSON na mão, você pode criar perfis nomeados (como `economico` e `desempenho`) e alternar entre eles:
+Sem editar JSON na mão, você pode criar vários perfis nomeados (como `economico`, `desempenho`, `rapido`) sem sobrescrever os existentes e alternar entre eles a qualquer momento (ou pela tecla `p` dentro do `valete`):
 
 ```sh
-valete configure                    # assistente interativo (escolhe modelo e esforço)
-valete profile                      # lista perfis salvos
+valete configure                    # cria novo perfil, alterna ativo ou edita existente
+valete profile                      # lista todos os perfis salvos
 valete profile use desempenho       # alterna o perfil padrão ativo
 valete run --profile economico --tui --goal "sua tarefa aqui"
 ```
@@ -111,7 +111,7 @@ valete run --tui --goal "sua tarefa aqui"
 
 ## 6. Central Interativa (`valete`) e Contextos (Projeto, Dev e QA)
 
-Rode apenas `valete` na pasta do projeto para abrir a **Central do Projeto**: ela cria automaticamente `context.md`, `dev-context.md` e `qa-context.md` em `.valete/`, detecta tarefas pendentes para retomar, inicia novas tarefas e permite editar ou pedir à IA para refatorar cada contexto (`r`).
+Rode apenas `valete` na pasta do projeto para abrir a **Central do Projeto**: ela cria automaticamente `context.md`, `dev-context.md` e `qa-context.md` em `.valete/`, detecta tarefas pendentes para retomar, inicia novas tarefas, alterna perfis salvos (`p`) e permite editar ou pedir à IA para refatorar cada contexto (`c` → `r`).
 
 Pelo terminal você também pode gerenciar direto:
 

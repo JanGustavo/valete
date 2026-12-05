@@ -264,3 +264,84 @@ func TestConfigureInteractiveWizardUnsuffixedModelPromptsEffort(t *testing.T) {
 		t.Fatalf("resultado wizard sem sufixo inesperado: %+v", res)
 	}
 }
+
+func TestConfigureWizardMultipleProfilesNeverOverwritesAccidentally(t *testing.T) {
+	dir := t.TempDir()
+	path := config.DefaultPath(dir)
+	models := []agy.ModelInfo{
+		{ID: "gemini-4-hydrogen-low", Name: "Gemini 4 Hydrogen (Low)"},
+		{ID: "claude-opus-5-5-high", Name: "Claude Opus 5.5 (High)"},
+	}
+
+	existing := config.Config{
+		DefaultPreset: "economico",
+		Presets: map[string]config.Preset{
+			"economico": {
+				Dev: config.RoleConfig{Agent: "agy", Model: "gemini-4-hydrogen-low"},
+				QA:  config.RoleConfig{Agent: "agy", Model: "gemini-4-hydrogen-low"},
+			},
+		},
+	}
+
+	// 1. Com perfil existente, wizard abre em stepProfileAction; escolher Criar Novo bloqueia duplicata e mantém ativo anterior se pedido.
+	m := newConfigureModel(path, existing, models)
+	if m.step != stepProfileAction {
+		t.Fatalf("esperava stepProfileAction quando já há perfis, got %d", m.step)
+	}
+	send := func(msg tea.KeyMsg) {
+		n, _ := m.Update(msg)
+		m = n.(configureModel)
+	}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	down := tea.KeyMsg{Type: tea.KeyDown}
+
+	send(enter) // + Criar novo perfil -> sugere "desempenho"
+	if m.step != stepProfileName || m.textInput != "desempenho" {
+		t.Fatalf("esperava sugestão 'desempenho', got step=%d input=%q", m.step, m.textInput)
+	}
+	// Tentar digitar "economico" no modo criação é bloqueado sem sobrescrever.
+	m.textInput = "economico"
+	send(enter)
+	if m.step != stepProfileName || !strings.Contains(m.errMsg, "já existe") {
+		t.Fatalf("deveria bloquear nome duplicado: step=%d err=%q", m.step, m.errMsg)
+	}
+
+	m.textInput = "desempenho"
+	send(enter) // aceita "desempenho"
+	send(enter) // dev agy
+	send(down)  // claude-opus-5-5-high
+	send(enter) // pula effort
+	send(enter) // qa agy
+	send(enter) // mesmo do dev -> pula effort -> stepActivate
+	if m.step != stepActivate || !strings.Contains(m.View(), `Manter "economico"`) {
+		t.Fatalf("esperava opção explícita de manter economico:\n%s", m.View())
+	}
+	send(down)  // escolhe manter "economico" como ativo (Activate=false)
+	send(enter) // stepConfirm
+	send(enter) // confirma
+
+	res := m.result()
+	if !res.Confirmed || res.ProfileName != "desempenho" || res.Activate {
+		t.Fatalf("res inesperado: %+v", res)
+	}
+	if err := existing.SetPreset(res.ProfileName, config.Preset{Dev: res.Dev, QA: res.QA}, res.Activate); err != nil {
+		t.Fatalf("SetPreset: %v", err)
+	}
+	if len(existing.Presets) != 2 || existing.DefaultPreset != "economico" || existing.Presets["economico"].Dev.Model != "gemini-4-hydrogen-low" {
+		t.Fatalf("economico foi alterado ou sobrescrito: %+v", existing)
+	}
+
+	// 2. Modo "Alternar perfil ativo" (opção index 1) troca o ativo sem sobrescrever nada.
+	mSwitch := newConfigureModel(path, existing, models)
+	n, _ := mSwitch.Update(down)
+	mSwitch = n.(configureModel)
+	n, _ = mSwitch.Update(enter) // ★ Alternar perfil ativo -> stepSelectExisting
+	mSwitch = n.(configureModel)
+	// PresetNames() ordenados: ["desempenho", "economico"] -> index 0 é "desempenho".
+	n, _ = mSwitch.Update(enter)
+	mSwitch = n.(configureModel)
+	swRes := mSwitch.result()
+	if !swRes.Confirmed || !swRes.SwitchOnly || swRes.ProfileName != "desempenho" {
+		t.Fatalf("switch result inesperado: %+v", swRes)
+	}
+}
