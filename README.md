@@ -18,6 +18,19 @@ make build
 go build -o valete ./cmd/valete
 ```
 
+### Instalar no `PATH` e ativar autocompletar (`Tab`)
+
+Para usar `valete` de qualquer pasta (sem `./valete`) e completar subcomandos,
+flags, modelos, presets, tarefas e logs com `Tab`:
+
+```sh
+make install
+source ~/.local/share/bash-completion/completions/valete   # só na sessão atual do bash
+```
+
+Para Zsh ou Fish, gere o script correspondente com `valete completion zsh` ou
+`valete completion fish`.
+
 ## Fluxo de uma tarefa
 
 1. O Dev implementa e responde em texto.

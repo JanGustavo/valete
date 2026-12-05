@@ -57,5 +57,6 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, `libera um comando literal no modo headless (repetível; ex.: --allow "go test")`)
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
 	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
+	registerExecCompletions(cmd, dir, resolved)
 	return cmd
 }

@@ -23,7 +23,8 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 		Example: `  valete resume
   valete resume task-123 --allow "go mod tidy"
   valete resume task-123 --tui --max-attempts 2`,
-		Args: cobra.MaximumNArgs(1),
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeResumableTasks(dir),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			store := state.NewFileStore(dir)
 			var task state.Task
@@ -80,6 +81,7 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, "libera um comando literal no modo headless")
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
 	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
+	registerExecCompletions(cmd, dir, deps)
 	return cmd
 }
 

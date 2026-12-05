@@ -34,9 +34,10 @@ func newLogsCmd(dir string) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "logs [arquivo]",
-		Short: "Lista ou exibe logs de turno em .valete/logs",
-		Args:  cobra.MaximumNArgs(1),
+		Use:               "logs [arquivo]",
+		Short:             "Lista ou exibe logs de turno em .valete/logs",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeLogFiles(dir),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if workDir == "" {
 				workDir = dir
@@ -89,6 +90,9 @@ func newLogsCmd(dir string) *cobra.Command {
 	cmd.Flags().BoolVar(&last, "last", false, "exibe o conteúdo do log mais recente")
 	cmd.Flags().IntVar(&tail, "tail", 0, "exibe apenas as últimas N linhas ao mostrar um log")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "saída em JSON")
+	_ = cmd.RegisterFlagCompletionFunc("role", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return filterCompletionPrefix([]string{"dev", "qa"}, toComplete), cobra.ShellCompDirectiveNoFileComp
+	})
 	return cmd
 }
 
