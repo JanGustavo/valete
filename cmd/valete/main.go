@@ -114,6 +114,7 @@ Para criar e alternar perfis (economico, desempenho...): valete configure | vale
 		newResumeCmd(dir, deps),
 		newConfigureCmd(dir, deps),
 		newProfileCmd(dir),
+		newContextCmd(dir),
 		newStatusCmd(dir),
 		newModelsCmd(dir, deps),
 		newDoctorCmd(dir, deps),

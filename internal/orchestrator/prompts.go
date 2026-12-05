@@ -7,12 +7,22 @@ import (
 	"github.com/jangustavo/valete/internal/state"
 )
 
+const maxPromptContextRunes = 4000
+
 // devPrompt monta a instrução do Dev, incluindo os problemas apontados pelo
 // QA ou erro da tentativa anterior.
 func devPrompt(goal string, attempt, maxAttempts int, problems []string, prevErr string) string {
+	return devPromptWithContext(goal, attempt, maxAttempts, problems, prevErr, "")
+}
+
+func devPromptWithContext(goal string, attempt, maxAttempts int, problems []string, prevErr, projectCtx string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tentativa %d/%d da tarefa.\nObjetivo: %s\n", attempt, maxAttempts, goal)
 	b.WriteString("\nComece pelo código. Não explore o ambiente com comandos desnecessários. Se não existir go.mod, crie com `go mod init`.\n")
+	if block := formatProjectContextBlock(projectCtx); block != "" {
+		b.WriteString("\n" + block + "\n")
+		b.WriteString("Consulte e respeite essas regras centrais de negócio e contratos antes de alterar o código.\n")
+	}
 	if len(problems) > 0 {
 		b.WriteString("\nO QA reprovou a tentativa anterior. Corrija:\n")
 		for _, problem := range problems {
@@ -22,7 +32,7 @@ func devPrompt(goal string, attempt, maxAttempts int, problems []string, prevErr
 	if prevErr != "" {
 		fmt.Fprintf(&b, "\nA tentativa anterior falhou com o erro:\n%s\n", prevErr)
 	}
-	b.WriteString("\nImplemente a tarefa, valide localmente com build/testes quando aplicável e relate o que foi feito.\n")
+	b.WriteString("\nImplemente a tarefa, valide localmente com build/testes unitários e de integração quando aplicável, e relate para o QA: o que foi alterado, quais regras/módulos foram afetados e se recomenda continuar ou rever alguma decisão.\n")
 	return b.String()
 }
 
@@ -59,9 +69,23 @@ func briefContent(goal string, attempt int, text string, prevProblems []string, 
 // qaPrompt monta a instrução do QA, apontando onde ler o brief e onde gravar
 // o report.md (relativo ao diretório de trabalho do agente).
 func qaPrompt(task state.Task) string {
-	return fmt.Sprintf(
-		"Valide a tarefa %q.\n"+
-			"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
+	return qaPromptWithContext(task, "", false)
+}
+
+func qaPromptWithContext(task state.Task, projectCtx string, continuedSession bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Valide a tarefa %q.\n", task.Goal)
+	if continuedSession {
+		b.WriteString("Você está em uma sessão contínua de QA deste projeto: use a memória das entregas anteriores junto com o estado atual dos arquivos para cobrar impactos colaterais e regressões entre módulos.\n")
+	}
+	if block := formatProjectContextBlock(projectCtx); block != "" {
+		b.WriteString("\n" + block + "\n")
+	} else {
+		b.WriteString("Se existir .valete/context.md no workspace, leia-o antes de validar.\n")
+	}
+	fmt.Fprintf(&b,
+		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
+			"Avalie conformidade com as regras de negócio, integrações entre módulos e testes (unitários e de integração). Se algo violar a regra de negócio ou quebrar contrato existente, reprove.\n"+
 			"Brief: .valete/tasks/%s/brief.md\n"+
 			"Escreva o veredito em .valete/tasks/%s/report.md seguindo EXATAMENTE este formato:\n"+
 			"---\n"+
@@ -70,8 +94,23 @@ func qaPrompt(task state.Task) string {
 			"\n"+
 			"O frontmatter é delimitado por uma linha \"---\" no início e outra no fim.\n"+
 			"O campo status deve ser exatamente \"passed\" ou \"failed\".\n"+
+			"Quando status for \"failed\", você pode incluir opcionalmente `decision: rework` ou `decision: revert` no frontmatter e listar uma linha \"- problema\" para cada falha.\n"+
 			"Se status for \"passed\", não liste problemas.\n"+
-			"Se status for \"failed\", escreva no corpo uma linha \"- problema\" para cada problema encontrado.\n"+
 			"Não escreva nada fora do frontmatter e da lista de problemas.\n",
-		task.Goal, task.ID, task.ID)
+		task.ID, task.ID)
+	return b.String()
+}
+
+func formatProjectContextBlock(projectCtx string) string {
+	trimmed := strings.TrimSpace(projectCtx)
+	if trimmed == "" {
+		return ""
+	}
+	runes := []rune(trimmed)
+	truncatedNote := ""
+	if len(runes) > maxPromptContextRunes {
+		trimmed = string(runes[:maxPromptContextRunes]) + "\n..."
+		truncatedNote = "\n(Contexto truncado no prompt; leia .valete/context.md na íntegra com `cat` se precisar de detalhes.)"
+	}
+	return "## Contexto central do projeto (.valete/context.md)\n" + trimmed + truncatedNote
 }

@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -467,4 +468,149 @@ func TestRunQAErrorWithoutReportIncludesBothCauses(t *testing.T) {
 	if !errors.Is(errorEventForRole(t, events, "qa").Err, fake.ErrFailure) {
 		t.Fatalf("evento do qa perdeu a causa fake.ErrFailure")
 	}
+}
+
+func TestPersistentQASessionAndProjectContextAcrossTasks(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	store := state.NewFileStore(root)
+	h := handoff.New(root)
+	if err := h.WriteContext(ctx, "# Regras\nRegra crítica: pagamento exige idempotência.\n"); err != nil {
+		t.Fatalf("WriteContext: %v", err)
+	}
+
+	dev := &scriptedAgent{
+		name: "dev-cli",
+		fn: func(call int, _ agent.Request) []agent.Event {
+			return []agent.Event{
+				{Kind: agent.EventInit, SessionID: "dev-sess"},
+				{Kind: agent.EventResult, Text: "ok dev"},
+			}
+		},
+	}
+	qa := &scriptedAgent{
+		name: "qa-macro",
+		fn: func(call int, req agent.Request) []agent.Event {
+			writeReportFromPrompt(t, root, req.Prompt, passedReport)
+			sid := req.SessionID
+			if sid == "" {
+				sid = "qa-proj-1"
+			}
+			return []agent.Event{
+				{Kind: agent.EventInit, SessionID: sid},
+				{Kind: agent.EventResult, Text: "ok qa"},
+			}
+		},
+	}
+	o := &Orchestrator{Dev: dev, QA: qa, Store: store, Handoff: h, MaxAttempts: 2}
+
+	// Tarefa 1: cria sessão macro de QA e propaga .valete/context.md para Dev e QA.
+	ch1, err := o.Run(ctx, "tarefa 1")
+	if err != nil {
+		t.Fatalf("Run 1: %v", err)
+	}
+	if st := finalStatus(drain(t, ch1)); st != state.StatusCompleted {
+		t.Fatalf("status 1 = %q", st)
+	}
+	if !strings.Contains(dev.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") {
+		t.Fatalf("dev sem contexto central:\n%s", dev.reqs[0].Prompt)
+	}
+	if !strings.Contains(qa.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") {
+		t.Fatalf("qa sem contexto central:\n%s", qa.reqs[0].Prompt)
+	}
+	if saved, _ := store.GetProjectQASession(ctx, "qa-macro"); saved != "qa-proj-1" {
+		t.Fatalf("ProjectQASession = %q, quer qa-proj-1", saved)
+	}
+
+	// Tarefa 2: Dev recebe sessão vazia; QA retoma qa-proj-1 com indicação de sessão contínua.
+	ch2, err := o.Run(ctx, "tarefa 2")
+	if err != nil {
+		t.Fatalf("Run 2: %v", err)
+	}
+	if st := finalStatus(drain(t, ch2)); st != state.StatusCompleted {
+		t.Fatalf("status 2 = %q", st)
+	}
+	if dev.reqs[1].SessionID != "" {
+		t.Fatalf("dev na tarefa 2 deveria iniciar limpo, obteve %q", dev.reqs[1].SessionID)
+	}
+	if qa.reqs[1].SessionID != "qa-proj-1" {
+		t.Fatalf("qa na tarefa 2 deveria retomar qa-proj-1, obteve %q", qa.reqs[1].SessionID)
+	}
+	if !strings.Contains(qa.reqs[1].Prompt, "sessão contínua de QA") {
+		t.Fatalf("prompt do qa deveria sinalizar sessão contínua:\n%s", qa.reqs[1].Prompt)
+	}
+
+	// Agente diferente não herda sessão de outro CLI.
+	otherQA := &scriptedAgent{
+		name: "outro-qa",
+		fn: func(_ int, req agent.Request) []agent.Event {
+			writeReportFromPrompt(t, root, req.Prompt, passedReport)
+			return []agent.Event{
+				{Kind: agent.EventInit, SessionID: "outro-1"},
+				{Kind: agent.EventResult, Text: "ok"},
+			}
+		},
+	}
+	o2 := &Orchestrator{Dev: dev, QA: otherQA, Store: store, Handoff: h}
+	ch3, err := o2.Run(ctx, "tarefa 3")
+	if err != nil {
+		t.Fatalf("Run 3: %v", err)
+	}
+	drain(t, ch3)
+	if otherQA.reqs[0].SessionID != "" {
+		t.Fatalf("agente distinto recebeu sessão herdada %q", otherQA.reqs[0].SessionID)
+	}
+}
+
+func TestPersistentQASessionResetsOnMissingConversation(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	store := state.NewFileStore(root)
+	if err := store.SaveProjectQASession(ctx, "qa-macro", "qa-expirada"); err != nil {
+		t.Fatalf("SaveProjectQASession: %v", err)
+	}
+
+	dev := fake.New(fake.Config{Replies: []fake.Reply{{Text: "ok"}, {Text: "ok2"}}})
+	qa := &scriptedAgent{
+		name: "qa-macro",
+		fn: func(call int, req agent.Request) []agent.Event {
+			if call == 1 {
+				return []agent.Event{{Kind: agent.EventError, Err: missingConvErr{msg: "conversa ausente"}}}
+			}
+			_ = writeReport(root, passedReport)
+			return []agent.Event{
+				{Kind: agent.EventInit, SessionID: "qa-nova"},
+				{Kind: agent.EventResult, Text: "ok"},
+			}
+		},
+	}
+	o := &Orchestrator{Dev: dev, QA: qa, Store: store, Handoff: handoff.New(root), MaxAttempts: 2}
+	ch, err := o.Run(ctx, "recuperar qa")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if st := finalStatus(drain(t, ch)); st != state.StatusCompleted {
+		t.Fatalf("status = %q, quer COMPLETED", st)
+	}
+	if qa.reqs[0].SessionID != "qa-expirada" || qa.reqs[1].SessionID != "" {
+		t.Fatalf("sessões QA inesperadas: call1=%q call2=%q", qa.reqs[0].SessionID, qa.reqs[1].SessionID)
+	}
+	if saved, _ := store.GetProjectQASession(ctx, "qa-macro"); saved != "qa-nova" {
+		t.Fatalf("sessão salva = %q, quer qa-nova", saved)
+	}
+}
+
+func writeReportFromPrompt(t *testing.T, root, prompt, content string) {
+	t.Helper()
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, "Brief: ") {
+			briefRel := strings.TrimSpace(strings.TrimPrefix(line, "Brief: "))
+			reportPath := filepath.Join(root, filepath.Dir(briefRel), "report.md")
+			if err := os.WriteFile(reportPath, []byte(content), 0o644); err != nil {
+				t.Fatalf("writeReportFromPrompt: %v", err)
+			}
+			return
+		}
+	}
+	t.Fatalf("Brief path não encontrado no prompt:\n%s", prompt)
 }

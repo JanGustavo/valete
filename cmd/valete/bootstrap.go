@@ -172,14 +172,15 @@ func prepareExecution(
 		}
 	}
 	o := &orchestrator.Orchestrator{
-		Dev:          dev,
-		QA:           qa,
-		Store:        state.NewFileStore(opts.dir),
-		Handoff:      h,
-		MaxAttempts:  opts.maxAttempts,
-		Timeout:      effTimeout,
-		LogDir:       opts.logDir,
-		DiffSnapshot: diffSnapshot,
+		Dev:                 dev,
+		QA:                  qa,
+		Store:               state.NewFileStore(opts.dir),
+		Handoff:             h,
+		MaxAttempts:         opts.maxAttempts,
+		Timeout:             effTimeout,
+		LogDir:              opts.logDir,
+		DiffSnapshot:        diffSnapshot,
+		DisablePersistentQA: opts.freshQA,
 		Meta: orchestrator.TaskMeta{
 			WorkDir:  opts.workDir,
 			DevAgent: devRole.name,

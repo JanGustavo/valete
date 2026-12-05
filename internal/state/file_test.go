@@ -244,3 +244,43 @@ func TestFileStoreConcurrentSeparateInstances(t *testing.T) {
 		t.Fatalf("tarefas = %d, quer %d (perda por concorrência)", len(tasks), n)
 	}
 }
+
+func TestProjectQASessionPerAgentAndReset(t *testing.T) {
+	ctx := context.Background()
+	s := NewFileStore(t.TempDir())
+
+	if got, err := s.GetProjectQASession(ctx, "agy"); err != nil || got != "" {
+		t.Fatalf("sessão inicial = (%q, %v), quer vazio", got, err)
+	}
+	if err := s.SaveProjectQASession(ctx, "agy", "conv-agy-1"); err != nil {
+		t.Fatalf("SaveProjectQASession agy: %v", err)
+	}
+	if err := s.SaveProjectQASession(ctx, "fake", "conv-fake-1"); err != nil {
+		t.Fatalf("SaveProjectQASession fake: %v", err)
+	}
+	if got, _ := s.GetProjectQASession(ctx, "agy"); got != "conv-agy-1" {
+		t.Fatalf("agy session = %q, quer conv-agy-1", got)
+	}
+	if got, _ := s.GetProjectQASession(ctx, "fake"); got != "conv-fake-1" {
+		t.Fatalf("fake session = %q, quer conv-fake-1", got)
+	}
+
+	// Salvar tarefa junto não apaga ProjectQASessions.
+	if err := s.Save(ctx, Task{ID: "t1", Goal: "g1", Status: StatusCompleted}); err != nil {
+		t.Fatalf("Save task: %v", err)
+	}
+	if got, _ := s.GetProjectQASession(ctx, "agy"); got != "conv-agy-1" {
+		t.Fatalf("agy session após Save task = %q, quer conv-agy-1", got)
+	}
+
+	// Limpar agy mantém fake intacta.
+	if err := s.SaveProjectQASession(ctx, "agy", ""); err != nil {
+		t.Fatalf("clear agy: %v", err)
+	}
+	if got, _ := s.GetProjectQASession(ctx, "agy"); got != "" {
+		t.Fatalf("agy session após limpar = %q, quer vazio", got)
+	}
+	if got, _ := s.GetProjectQASession(ctx, "fake"); got != "conv-fake-1" {
+		t.Fatalf("fake session afetada ao limpar agy = %q", got)
+	}
+}

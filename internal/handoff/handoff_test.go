@@ -238,3 +238,30 @@ func TestHandoffHugeBriefAndUnicodePaths(t *testing.T) {
 		t.Fatalf("ReadBrief len = %d, quer %d", len(got), len(huge))
 	}
 }
+
+func TestContextFileAndReportDecision(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	h := New(root)
+
+	if got, err := h.ReadContext(ctx); err != nil || got != "" {
+		t.Fatalf("contexto ausente deveria retornar vazio, got (%q, %v)", got, err)
+	}
+	wantCtx := "# Regras de Negócio\n- Pagamento exige idempotência\n"
+	if err := h.WriteContext(ctx, wantCtx); err != nil {
+		t.Fatalf("WriteContext: %v", err)
+	}
+	gotCtx, err := h.ReadContext(ctx)
+	if err != nil || gotCtx != wantCtx {
+		t.Fatalf("ReadContext = (%q, %v), quer %q", gotCtx, err, wantCtx)
+	}
+
+	writeReport(t, root, "t-dec", "---\nstatus: failed\ndecision: revert\n---\n- Quebrou contrato de pagamento\n")
+	rep, err := h.ReadReport(ctx, "t-dec")
+	if err != nil {
+		t.Fatalf("ReadReport: %v", err)
+	}
+	if rep.Status != StatusFailed || rep.Decision != "revert" || len(rep.Problems) != 1 {
+		t.Fatalf("report inesperado: %+v", rep)
+	}
+}

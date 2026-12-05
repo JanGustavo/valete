@@ -8,12 +8,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 )
 
 // stateFile é o formato serializado de .valete/state.json.
 type stateFile struct {
-	Tasks []Task `json:"tasks"`
+	ProjectQASessions map[string]string `json:"project_qa_sessions,omitempty"`
+	Tasks             []Task            `json:"tasks"`
 }
 
 // FileStore persiste o estado em .valete/state.json com escrita atômica
@@ -114,6 +116,72 @@ func (s *FileStore) Save(ctx context.Context, task Task) error {
 		if !replaced {
 			data.Tasks = append(data.Tasks, task)
 		}
+		return s.write(data)
+	})
+}
+
+// GetProjectQASession implementa QASessionStore devolvendo a sessão macro de QA
+// salva para agentName no projeto (ou "" se inexistente).
+func (s *FileStore) GetProjectQASession(ctx context.Context, agentName string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", fmt.Errorf("state: obter sessão qa do projeto: %w", err)
+	}
+	key := strings.TrimSpace(agentName)
+	if key == "" {
+		return "", nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var sessionID string
+	err := s.withFileLock(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
+		}
+		sessionID = data.ProjectQASessions[key]
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return sessionID, nil
+}
+
+// SaveProjectQASession implementa QASessionStore gravando ou limpando (quando
+// sessionID está vazio) a sessão contínua de QA associada a agentName.
+func (s *FileStore) SaveProjectQASession(ctx context.Context, agentName, sessionID string) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("state: salvar sessão qa do projeto: %w", err)
+	}
+	key := strings.TrimSpace(agentName)
+	if key == "" {
+		return fmt.Errorf("state: salvar sessão qa do projeto: agente vazio")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.withFileLock(func() error {
+		data, err := s.read()
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(sessionID) == "" {
+			if len(data.ProjectQASessions) == 0 {
+				return nil
+			}
+			delete(data.ProjectQASessions, key)
+			return s.write(data)
+		}
+		if data.ProjectQASessions == nil {
+			data.ProjectQASessions = make(map[string]string)
+		}
+		if data.ProjectQASessions[key] == sessionID {
+			return nil
+		}
+		data.ProjectQASessions[key] = sessionID
 		return s.write(data)
 	})
 }

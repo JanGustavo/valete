@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.0 (2026-12-05)
+
+### Novidades
+- **Sessão persistente de QA por projeto (`internal/state` + `internal/orchestrator`)**:
+  - `state.QASessionStore` (`project_qa_sessions` em `.valete/state.json`) persiste a conversa do QA por agente (`agy`, `fake`, `claude`) entre tarefas consecutivas do mesmo projeto, preservando memória macro e de integrações enquanto o Dev mantém sessões isoladas por tarefa.
+  - Recuperação automática quando a conversa expirar (`ConversationNotFoundError`): limpa o vínculo e recomeça usando o contexto central.
+  - Flag `--fresh-qa` em `run` e `resume` para iniciar uma sessão de QA limpa sob demanda.
+- **Contexto central vivo (`.valete/context.md`) e decisão no `report.md`**:
+  - `internal/handoff`: adicionados `ContextPath`, `ReadContext`, `WriteContext` e campo opcional `decision` (`revert` | `rework` | `continue`) no frontmatter de `report.md`.
+  - `internal/orchestrator`: Dev consulta `.valete/context.md` antes de implementar e documenta regras/contratos afetados; QA valida conformidade com o negócio e testes de integração além de unitários.
+  - **`valete context`** (`show`, `init`, `reset-qa`): cria, exibe `.valete/context.md` e reinicia sessões persistentes do QA.
+
 ## v0.7.1 (2026-12-05)
 
 ### Correções e Melhorias

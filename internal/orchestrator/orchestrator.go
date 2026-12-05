@@ -21,6 +21,11 @@ type Handoff interface {
 	ReadReport(ctx context.Context, taskID string) (handoff.Report, error)
 }
 
+// ContextHandoff lê o contexto central vivo do projeto (.valete/context.md).
+type ContextHandoff interface {
+	ReadContext(ctx context.Context) (string, error)
+}
+
 // TaskMeta guarda metadados opcionais gravados na tarefa para permitir retomada.
 type TaskMeta struct {
 	WorkDir  string
@@ -33,15 +38,16 @@ type TaskMeta struct {
 // Orchestrator conduz a troca dev↔QA de uma tarefa. Ele nunca chama modelo:
 // conversa apenas com agent.Agent.
 type Orchestrator struct {
-	Dev          agent.Agent
-	QA           agent.Agent
-	Store        state.Store
-	Handoff      Handoff
-	MaxAttempts  int
-	Timeout      time.Duration
-	LogDir       string
-	Meta         TaskMeta
-	DiffSnapshot func(ctx context.Context) string
+	Dev                 agent.Agent
+	QA                  agent.Agent
+	Store               state.Store
+	Handoff             Handoff
+	MaxAttempts         int
+	Timeout             time.Duration
+	LogDir              string
+	Meta                TaskMeta
+	DiffSnapshot        func(ctx context.Context) string
+	DisablePersistentQA bool
 }
 
 // Run inicia uma nova tarefa e devolve o canal de eventos para a UI.
@@ -51,10 +57,18 @@ func (o *Orchestrator) Run(ctx context.Context, goal string) (<-chan Event, erro
 		return nil, err
 	}
 
+	var projectQASession string
+	if !o.DisablePersistentQA {
+		if qs, ok := o.Store.(state.QASessionStore); ok {
+			projectQASession, _ = qs.GetProjectQASession(ctx, o.QA.Name())
+		}
+	}
+
 	task := state.Task{
 		ID:        newTaskID(),
 		Goal:      goal,
 		Status:    state.StatusRunning,
+		QASession: projectQASession,
 		WorkDir:   o.Meta.WorkDir,
 		DevAgent:  o.Meta.DevAgent,
 		QAAgent:   o.Meta.QAAgent,
@@ -165,8 +179,9 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusRunning})
 
 		// Dev implementa.
+		projectCtx := o.readProjectContext(runCtx)
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		dev := o.runAgent(runCtx, o.Dev, "dev", devPrompt(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr), &task.DevSession, task.ID, ch)
+		dev := o.runAgent(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, projectCtx), &task.DevSession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -210,7 +225,8 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 		}
 
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		qa := o.runAgent(runCtx, o.QA, "qa", qaPrompt(task), &task.QASession, task.ID, ch)
+		continuedQA := task.QASession != ""
+		qa := o.runAgent(runCtx, o.QA, "qa", qaPromptWithContext(task, projectCtx, continuedQA), &task.QASession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -220,6 +236,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 		if qa.err != nil {
 			if isConversationNotFoundError(qa.err) {
 				task.QASession = ""
+				o.saveProjectQASession(persist, "")
 			}
 			lastErr = agentError("qa", attempt, qa.err)
 			if _, reportErr := o.Handoff.ReadReport(runCtx, task.ID); errors.Is(reportErr, fs.ErrNotExist) {
@@ -233,6 +250,9 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 				return
 			}
 			continue
+		}
+		if task.QASession != "" {
+			o.saveProjectQASession(persist, task.QASession)
 		}
 		if qa.usage != nil {
 			emit(runCtx, ch, Event{Kind: EventUsage, TaskID: task.ID, Role: "qa", Usage: qa.usage})
@@ -272,13 +292,39 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 }
 
 func reportFeedback(report handoff.Report) []string {
+	var out []string
+	if report.Decision != "" {
+		out = append(out, "Decisão do QA: "+report.Decision)
+	}
 	if len(report.Problems) > 0 {
-		return report.Problems
+		return append(out, report.Problems...)
 	}
 	if body := strings.TrimSpace(report.Body); body != "" {
-		return []string{body}
+		return append(out, body)
+	}
+	if len(out) > 0 {
+		return out
 	}
 	return []string{"QA reprovou sem detalhar problemas"}
+}
+
+func (o *Orchestrator) readProjectContext(ctx context.Context) string {
+	if ch, ok := o.Handoff.(ContextHandoff); ok {
+		raw, err := ch.ReadContext(ctx)
+		if err == nil {
+			return raw
+		}
+	}
+	return ""
+}
+
+func (o *Orchestrator) saveProjectQASession(ctx context.Context, sessionID string) {
+	if o.DisablePersistentQA {
+		return
+	}
+	if qs, ok := o.Store.(state.QASessionStore); ok {
+		_ = qs.SaveProjectQASession(ctx, o.QA.Name(), sessionID)
+	}
 }
 
 // agentOutcome resume o resultado de uma execução de agente.

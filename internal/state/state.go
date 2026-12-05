@@ -49,3 +49,10 @@ type Store interface {
 	// Save cria ou substitui a tarefa pelo ID.
 	Save(ctx context.Context, task Task) error
 }
+
+// QASessionStore persiste uma sessão contínua de QA por nome de agente no
+// projeto, mantendo memória macro e de regras de negócio entre tarefas.
+type QASessionStore interface {
+	GetProjectQASession(ctx context.Context, agentName string) (string, error)
+	SaveProjectQASession(ctx context.Context, agentName, sessionID string) error
+}
