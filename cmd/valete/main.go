@@ -24,9 +24,10 @@ func newRootCmd(dir string) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "valete",
 		Short:         "Orquestra agentes dev e QA por troca de tarefas",
+		Version:       versionLine(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newRunCmd(dir), newStatusCmd(dir))
+	root.AddCommand(newRunCmd(dir), newStatusCmd(dir), newVersionCmd())
 	return root
 }

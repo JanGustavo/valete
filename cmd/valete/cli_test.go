@@ -263,3 +263,23 @@ func TestRunWithoutSkipPermissionsHasNoWarning(t *testing.T) {
 		t.Fatalf("aviso inesperado sem opt-in: %q", errOut)
 	}
 }
+
+func TestVersionFlagAndCommand(t *testing.T) {
+	out, _, err := execute(t, t.TempDir(), "--version")
+	if err != nil {
+		t.Fatalf("--version: %v", err)
+	}
+	if !strings.Contains(out, "valete version") {
+		t.Fatalf("--version = %q", out)
+	}
+
+	out, _, err = execute(t, t.TempDir(), "version", "--json")
+	if err != nil {
+		t.Fatalf("version --json: %v", err)
+	}
+	for _, want := range []string{`"version"`, `"commit"`, `"date"`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("version --json sem %q: %q", want, out)
+		}
+	}
+}
