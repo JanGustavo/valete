@@ -307,3 +307,23 @@ func TestHelpOutputHasExamplesAndCleanFlags(t *testing.T) {
 		t.Fatalf("placeholder inválido no run --help:\n%s", runHelp)
 	}
 }
+
+func TestFirstUseCommandRenderedAndRaw(t *testing.T) {
+	out, _, err := execute(t, t.TempDir(), "first-use", "--no-pager")
+	if err != nil {
+		t.Fatalf("first-use: %v", err)
+	}
+	for _, want := range []string{"Valete — Guia de Primeiro Uso", "valete doctor", "valete resume"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("first-use sem %q:\n%s", want, out)
+		}
+	}
+
+	rawOut, _, err := execute(t, t.TempDir(), "first_use", "--raw")
+	if err != nil {
+		t.Fatalf("first_use --raw: %v", err)
+	}
+	if !strings.Contains(rawOut, "# Valete — Guia de Primeiro Uso") {
+		t.Fatalf("first_use --raw inesperado:\n%s", rawOut)
+	}
+}

@@ -93,8 +93,11 @@ func newRootCmdWithDeps(dir string, deps cliDeps) *cobra.Command {
    ou esgotar --max-attempts.
 
 Configuração opcional por projeto em .valete/config.json (papéis, presets, cota e --allow).
-Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.`,
-		Example: `  valete doctor
+Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/permissão, 130 SIGINT.
+
+Primeira vez usando o Valete? Rode: valete first-use`,
+		Example: `  valete first-use
+  valete doctor
   valete models
   valete run --goal "criar parser" --tui
   valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-low --tui --goal "implementar API"
@@ -109,6 +112,7 @@ Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/pe
 		newStatusCmd(dir),
 		newModelsCmd(dir, deps),
 		newDoctorCmd(dir, deps),
+		newFirstUseCmd(),
 		newLogsCmd(dir),
 		newVersionCmd(),
 	)

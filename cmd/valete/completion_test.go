@@ -39,7 +39,7 @@ func TestShellCompletionCommandsFlagsAndDynamicValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("__complete root: %v", err)
 	}
-	for _, want := range []string{"run", "resume", "doctor", "models", "logs", "status"} {
+	for _, want := range []string{"run", "resume", "doctor", "first-use", "models", "logs", "status"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("__complete root sem %q:\n%s", want, out)
 		}

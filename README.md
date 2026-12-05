@@ -26,6 +26,7 @@ flags, modelos, presets, tarefas e logs com `Tab`:
 ```sh
 make install
 source ~/.local/share/bash-completion/completions/valete   # só na sessão atual do bash
+valete first-use                                         # abre o guia visual de primeiro uso
 ```
 
 Para Zsh ou Fish, gere o script correspondente com `valete completion zsh` ou
@@ -66,6 +67,7 @@ Estados: `IDLE → RUNNING → WAITING → COMPLETED | FAILED`.
 ## Comandos
 
 ```sh
+valete first-use                      # abre o guia visual interativo de primeiro uso (aliases: first_use, guia)
 valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
