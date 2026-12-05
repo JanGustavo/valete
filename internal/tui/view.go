@@ -36,16 +36,20 @@ func (m Model) View() string {
 		cards = append(cards, m.renderCard(c, i == m.cursor))
 	}
 	row := lipgloss.JoinHorizontal(lipgloss.Top, cards...)
-	help := helpStyle.Render("←/→ seleciona • enter expande • q sai")
+	help := helpStyle.Render("←/→ seleciona • enter expande • y copia • Y report • q sai")
 
-	return appStyle.Render(lipgloss.JoinVertical(
-		lipgloss.Left,
+	parts := []string{
 		headerStyle.Render("♦ VALETE ♣"),
 		"",
 		row,
 		"",
 		help,
-	))
+	}
+	if m.toast != "" {
+		parts = append(parts, helpStyle.Render(m.toast))
+	}
+
+	return appStyle.Render(lipgloss.JoinVertical(lipgloss.Left, parts...))
 }
 
 func (m Model) renderCard(c *card, selected bool) string {
@@ -71,7 +75,11 @@ func (m Model) renderCard(c *card, selected bool) string {
 		for _, q := range c.info.Quota {
 			fmt.Fprintf(&b, "cota: %s %s %d%%\n", q.Group, q.Window, q.RemainingPct)
 		}
-		fmt.Fprintf(&b, "tokens: %d\n", c.tokens.Total)
+		if c.tokens.CacheRead > 0 {
+			fmt.Fprintf(&b, "tokens: %d (cache %d)\n", c.tokens.Total, c.tokens.CacheRead)
+		} else {
+			fmt.Fprintf(&b, "tokens: %d\n", c.tokens.Total)
+		}
 		fmt.Fprintf(&b, "tentativas: %d\n", c.attempts)
 		if c.lastError != "" {
 			fmt.Fprintf(&b, "erro: %s\n", truncate(c.lastError, 40))

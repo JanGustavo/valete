@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -259,5 +260,103 @@ func TestFailureErrorCarriesCause(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("failureError %q sem %q", err, want)
 		}
+	}
+}
+
+type fakeCopier struct {
+	copied string
+	method string
+	err    error
+}
+
+func (f *fakeCopier) Copy(_ context.Context, text string) (string, error) {
+	f.copied = text
+	return f.method, f.err
+}
+
+type fakeReportReader struct {
+	raw string
+	err error
+}
+
+func (f fakeReportReader) ReadRawReport(_ context.Context, _ string) (string, error) {
+	return f.raw, f.err
+}
+
+func TestCopySelectedCardWithY(t *testing.T) {
+	cp := &fakeCopier{method: "wl-copy"}
+	m := NewModel(Config{
+		DevName:   "dev",
+		QAName:    "qa",
+		Goal:      "testar copia",
+		Events:    make(chan orchestrator.Event),
+		Clipboard: cp,
+	})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "parte 1 "}})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "parte 2"}})
+
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if cmd == nil {
+		t.Fatal("y deveria retornar tea.Cmd")
+	}
+	m, _ = update(t, m, cmd())
+	if cp.copied != "parte 1 parte 2" {
+		t.Fatalf("copiado = %q, quer %q", cp.copied, "parte 1 parte 2")
+	}
+	if !strings.Contains(m.View(), "carta copiado (wl-copy)") {
+		t.Fatalf("View sem toast de cópia:\n%s", m.View())
+	}
+
+	// Em caso de erro na carta, y copia o erro completo.
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventError, Role: "dev", Err: errors.New("erro completo bem longo")}})
+	_, cmd = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	m, _ = update(t, m, cmd())
+	if cp.copied != "erro completo bem longo" {
+		t.Fatalf("copiado erro = %q", cp.copied)
+	}
+}
+
+func TestCopyReportWithShiftYAndToastExpires(t *testing.T) {
+	cp := &fakeCopier{method: "osc52"}
+	m := NewModel(Config{
+		DevName:      "dev",
+		QAName:       "qa",
+		Goal:         "report",
+		Events:       make(chan orchestrator.Event),
+		Clipboard:    cp,
+		ReportReader: fakeReportReader{raw: "---\nstatus: passed\n---\n"},
+	})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{Kind: orchestrator.EventState, TaskID: "task-1", Status: state.StatusCompleted}})
+
+	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'Y'}})
+	m, _ = update(t, m, cmd())
+	if cp.copied != "---\nstatus: passed\n---\n" {
+		t.Fatalf("report copiado = %q", cp.copied)
+	}
+	if !strings.Contains(m.View(), "report.md copiado (osc52)") {
+		t.Fatalf("View sem toast do report:\n%s", m.View())
+	}
+
+	for i := 0; i < toastTicks; i++ {
+		m, _ = update(t, m, tickMsg(m.started.Add(time.Duration(i+1)*time.Second)))
+	}
+	if strings.Contains(m.View(), "report.md copiado") {
+		t.Fatalf("toast deveria ter expirado após %d ticks", toastTicks)
+	}
+}
+
+func TestUsageAccumulatesAndShowsCacheRead(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventUsage, Role: "dev", Usage: &agent.Usage{Total: 100, CacheRead: 40},
+	}})
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventUsage, Role: "dev", Usage: &agent.Usage{Total: 50, CacheRead: 20},
+	}})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+
+	view := m.View()
+	if !strings.Contains(view, "tokens: 150 (cache 60)") {
+		t.Fatalf("View sem uso acumulado e cache:\n%s", view)
 	}
 }
