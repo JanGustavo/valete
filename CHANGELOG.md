@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.1 (2026-12-05)
+
+### Documentação
+- `README.md`, guia `valete first-use` e `valete --help` atualizados com contexto central (`.valete/context.md`), sessão persistente do QA (`--fresh-qa`, `valete context reset-qa`), `decision` no `report.md`, scroll global, novo prompt (`i`) e quadro de mudanças da TUI.
+
 ## v0.8.0 (2026-12-05)
 
 ### Novidades
