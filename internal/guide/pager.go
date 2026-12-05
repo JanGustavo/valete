@@ -27,21 +27,53 @@ func newPagerModel(md string) pagerModel {
 	return m
 }
 
+func (m *pagerModel) contentWidth() int {
+	w := m.width - 4
+	if w < 40 {
+		w = 40
+	}
+	if w > 96 {
+		w = 96
+	}
+	return w
+}
+
 func (m *pagerModel) rerender() {
-	contentW := m.width - 4
-	if contentW < 40 {
-		contentW = 40
+	rendered := Render(m.raw, m.contentWidth())
+	all := strings.Split(rendered, "\n")
+	// Remove a primeira linha (título H1) do corpo rolável pois fica fixada no topo.
+	if len(all) > 1 && strings.Contains(all[0], "♦ ") {
+		all = all[1:]
+		for len(all) > 0 && strings.TrimSpace(stripANSI(all[0])) == "" {
+			all = all[1:]
+		}
 	}
-	if contentW > 96 {
-		contentW = 96
-	}
-	rendered := Render(m.raw, contentW)
-	m.lines = strings.Split(rendered, "\n")
+	m.lines = all
 	m.clampOffset()
 }
 
+func stripANSI(s string) string {
+	var b strings.Builder
+	inEsc := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\x1b' {
+			inEsc = true
+			continue
+		}
+		if inEsc {
+			if (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') {
+				inEsc = false
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 func (m *pagerModel) pageSize() int {
-	h := m.height - 4
+	// Reserva linhas para padding (2), cabeçalho (2) e rodapé (2).
+	h := m.height - 6
 	if h < 5 {
 		return 5
 	}
@@ -96,28 +128,38 @@ func (m pagerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m pagerModel) View() string {
+	w := m.contentWidth()
+	pct := 100
+	if maxOff := m.maxOffset(); maxOff > 0 {
+		pct = (m.offset * 100) / maxOff
+	}
+
+	left := "♦ VALETE — GUIA DE PRIMEIRO USO ♣"
+	right := fmt.Sprintf("%d%%", pct)
+	gap := max(2, w-2-lipgloss.Width(left)-lipgloss.Width(right))
+	header := h1Style.Width(w).Render(left + strings.Repeat(" ", gap) + right)
+
 	page := m.pageSize()
 	end := m.offset + page
 	if end > len(m.lines) {
 		end = len(m.lines)
 	}
-	visible := strings.Join(m.lines[m.offset:end], "\n")
-
-	pct := 100
-	if maxOff := m.maxOffset(); maxOff > 0 {
-		pct = (m.offset * 100) / maxOff
+	visible := append([]string(nil), m.lines[m.offset:end]...)
+	for len(visible) < page {
+		visible = append(visible, "")
 	}
+
 	footer := lipgloss.NewStyle().
-		Background(colorCream).
+		Background(colorInk).
 		Foreground(colorMuted).
-		Padding(0, 1).
-		Render(fmt.Sprintf("↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair  (%d%%)", pct))
+		Width(w).
+		Render("↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair")
 
 	body := lipgloss.NewStyle().
-		Background(colorCream).
-		Foreground(colorInk).
+		Background(colorInk).
+		Foreground(colorCream).
 		Padding(1, 2).
-		Render(visible + "\n\n" + footer)
+		Render(header + "\n\n" + strings.Join(visible, "\n") + "\n\n" + footer)
 
 	if m.width > 0 && m.height > 0 {
 		return lipgloss.Place(
@@ -126,7 +168,7 @@ func (m pagerModel) View() string {
 			lipgloss.Left,
 			lipgloss.Top,
 			body,
-			lipgloss.WithWhitespaceBackground(colorCream),
+			lipgloss.WithWhitespaceBackground(colorInk),
 		)
 	}
 	return body

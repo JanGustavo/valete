@@ -12,12 +12,14 @@ import (
 )
 
 var (
-	colorRed   = lipgloss.Color("#C8102E")
-	colorCream = lipgloss.Color("#F5F0E6")
-	colorInk   = lipgloss.Color("#1A1A1A")
-	colorMuted = lipgloss.Color("#5A5449")
-	colorGreen = lipgloss.Color("#1B6E3A")
-	colorAmber = lipgloss.Color("#9A5B00")
+	colorRed       = lipgloss.Color("#C8102E")
+	colorRedBright = lipgloss.Color("#FF6B7D")
+	colorCream     = lipgloss.Color("#F5F0E6")
+	colorInk       = lipgloss.Color("#1A1A1A")
+	colorSurface   = lipgloss.Color("#232125")
+	colorMuted     = lipgloss.Color("#9C9488")
+	colorGreen     = lipgloss.Color("#4ADE80")
+	colorAmber     = lipgloss.Color("#FBBF24")
 
 	headerStyle = lipgloss.NewStyle().
 			Background(colorRed).
@@ -26,17 +28,17 @@ var (
 			Padding(0, 1)
 
 	helpStyle = lipgloss.NewStyle().
-			Background(colorCream).
+			Background(colorInk).
 			Foreground(colorMuted)
 
 	toastStyle = lipgloss.NewStyle().
-			Background(colorCream).
+			Background(colorInk).
 			Foreground(colorGreen).
 			Bold(true)
 )
 
 // View desenha o cabeçalho, as cartas alinhadas, o erro completo (se houver)
-// e a barra de atalhos com fundo creme uniforme.
+// e a barra de atalhos com tema escuro (#1A1A1A) e detalhes em creme/vermelho.
 func (m Model) View() string {
 	totalW, cardW := m.layoutWidths()
 
@@ -56,7 +58,7 @@ func (m Model) View() string {
 		padded := padBodyLines(body, maxLines)
 		renderedCards[i] = cardStyle(i == m.cursor, cardW).Render(padded)
 	}
-	spacer := lipgloss.NewStyle().Background(colorCream).Render("  ")
+	spacer := lipgloss.NewStyle().Background(colorInk).Render("  ")
 	row := lipgloss.JoinHorizontal(lipgloss.Top, renderedCards[0], spacer, renderedCards[1])
 
 	sections := []string{header, "", row}
@@ -72,8 +74,8 @@ func (m Model) View() string {
 
 	content := lipgloss.JoinVertical(lipgloss.Left, sections...)
 	padded := lipgloss.NewStyle().
-		Background(colorCream).
-		Foreground(colorInk).
+		Background(colorInk).
+		Foreground(colorCream).
 		Padding(1, 2).
 		Render(content)
 
@@ -84,7 +86,7 @@ func (m Model) View() string {
 			lipgloss.Left,
 			lipgloss.Top,
 			padded,
-			lipgloss.WithWhitespaceBackground(colorCream),
+			lipgloss.WithWhitespaceBackground(colorInk),
 		)
 	}
 	return padded
@@ -129,7 +131,7 @@ func (m Model) renderCardBody(c *card, innerW int) string {
 
 	title := fmt.Sprintf("%s %s · %s", c.suit, c.role, strings.ToUpper(orDash(c.name)))
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n", lipgloss.NewStyle().Bold(true).Foreground(colorInk).Background(colorCream).Render(truncate(title, innerW)))
+	fmt.Fprintf(&b, "%s\n", lipgloss.NewStyle().Bold(true).Foreground(colorCream).Background(colorSurface).Render(truncate(title, innerW)))
 	fmt.Fprintf(&b, "estado: %s\n", statusBadge(c.status))
 	fmt.Fprintf(&b, "tarefa: %s\n", truncate(c.goal, max(16, innerW-8)))
 	fmt.Fprintf(&b, "tempo:  %s\n", formatDuration(m.elapsed()))
@@ -166,22 +168,22 @@ func (m Model) renderCardBody(c *card, innerW int) string {
 
 func (m Model) renderErrorBox(totalW int) string {
 	title := lipgloss.NewStyle().
-		Foreground(colorRed).
-		Background(colorCream).
+		Foreground(colorRedBright).
+		Background(colorSurface).
 		Bold(true).
 		Render("✕ ERRO")
 	body := lipgloss.NewStyle().
-		Foreground(colorInk).
-		Background(colorCream).
+		Foreground(colorCream).
+		Background(colorSurface).
 		Width(totalW - 4).
 		Render(m.lastError)
 
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorRed).
-		BorderBackground(colorCream).
-		Background(colorCream).
-		Foreground(colorInk).
+		BorderBackground(colorInk).
+		Background(colorSurface).
+		Foreground(colorCream).
 		Padding(0, 1).
 		Width(totalW).
 		Render(title + "\n" + body)
@@ -216,29 +218,33 @@ func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
 }
 
 func statusBadge(s state.Status) string {
-	color := colorInk
+	color := colorCream
 	switch s {
 	case state.StatusCompleted:
 		color = colorGreen
 	case state.StatusFailed:
-		color = colorRed
+		color = colorRedBright
 	case state.StatusRunning, state.StatusWaiting:
 		color = colorAmber
 	}
 	return lipgloss.NewStyle().
 		Foreground(color).
-		Background(colorCream).
+		Background(colorSurface).
 		Bold(s == state.StatusFailed || s == state.StatusCompleted).
 		Render(string(s))
 }
 
 func cardStyle(selected bool, width int) lipgloss.Style {
+	borderColor := colorMuted
+	if selected {
+		borderColor = colorRed
+	}
 	style := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(colorRed).
-		BorderBackground(colorCream).
-		Background(colorCream).
-		Foreground(colorInk).
+		BorderForeground(borderColor).
+		BorderBackground(colorInk).
+		Background(colorSurface).
+		Foreground(colorCream).
 		Padding(0, 1).
 		Width(width)
 	if selected {

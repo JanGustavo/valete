@@ -29,6 +29,9 @@ func TestRenderFormatsMarkdownAcrossWidths(t *testing.T) {
 				t.Fatalf("Render(width=%d) sem %q:\n%s", w, want, out)
 			}
 		}
+		if strings.Contains(out, "Automatize com `.valete/config.json`") {
+			t.Fatalf("H2 ainda tem crases literais:\n%s", out)
+		}
 	}
 }
 
@@ -47,6 +50,9 @@ func TestPagerNavigationAndQuit(t *testing.T) {
 	m = next.(pagerModel)
 	if m.offset != m.maxOffset() {
 		t.Fatalf("offset após G = %d, quer %d", m.offset, m.maxOffset())
+	}
+	if !strings.Contains(m.View(), "♦ VALETE — GUIA DE PRIMEIRO USO ♣") {
+		t.Fatal("cabeçalho fixo sumiu ao rolar até o final")
 	}
 
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
