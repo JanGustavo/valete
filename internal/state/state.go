@@ -1,0 +1,45 @@
+// Package state persiste o estado das tarefas e sessões do Valete.
+package state
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Status é o estado de uma tarefa no loop dev↔QA.
+type Status string
+
+const (
+	StatusIdle      Status = "IDLE"
+	StatusRunning   Status = "RUNNING"
+	StatusWaiting   Status = "WAITING"
+	StatusCompleted Status = "COMPLETED"
+	StatusFailed    Status = "FAILED"
+)
+
+// Task é uma tarefa orquestrada pelo Valete.
+type Task struct {
+	ID         string    `json:"id"`
+	Goal       string    `json:"goal"`
+	Status     Status    `json:"status"`
+	Attempts   int       `json:"attempts"`
+	DevSession string    `json:"dev_session,omitempty"`
+	QASession  string    `json:"qa_session,omitempty"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// ErrNotFound indica que a tarefa pedida não existe no estado.
+var ErrNotFound = errors.New("tarefa não encontrada")
+
+// Store é a persistência de tarefas do Valete.
+type Store interface {
+	// List devolve todas as tarefas persistidas.
+	List(ctx context.Context) ([]Task, error)
+
+	// Get devolve a tarefa com o ID informado, ou ErrNotFound.
+	Get(ctx context.Context, id string) (Task, error)
+
+	// Save cria ou substitui a tarefa pelo ID.
+	Save(ctx context.Context, task Task) error
+}

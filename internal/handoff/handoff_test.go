@@ -1,0 +1,159 @@
+package handoff
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func writeReport(t *testing.T, root, taskID, content string) {
+	t.Helper()
+	dir := filepath.Join(root, ".valete", "tasks", taskID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, reportName), []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+func TestWriteBrief(t *testing.T) {
+	root := t.TempDir()
+	h := New(root)
+
+	content := "# Brief\n\nImplemente o parser.\n"
+	if err := h.WriteBrief(context.Background(), "t1", content); err != nil {
+		t.Fatalf("WriteBrief: %v", err)
+	}
+
+	path := filepath.Join(root, ".valete", "tasks", "t1", briefName)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(raw) != content {
+		t.Fatalf("brief = %q, quer %q", raw, content)
+	}
+}
+
+func TestWriteBriefCanceledContext(t *testing.T) {
+	h := New(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := h.WriteBrief(ctx, "t1", "x"); err == nil {
+		t.Fatal("WriteBrief com ctx cancelado: erro esperado")
+	}
+}
+
+func TestReadReportPassed(t *testing.T) {
+	root := t.TempDir()
+	writeReport(t, root, "t1", `---
+status: passed
+---
+
+Tudo certo, sem problemas.
+- nada a corrigir
+`)
+
+	report, err := New(root).ReadReport(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("ReadReport: %v", err)
+	}
+	if report.Status != StatusPassed {
+		t.Fatalf("status = %q, quer %q", report.Status, StatusPassed)
+	}
+	want := []string{"nada a corrigir"}
+	if !reflect.DeepEqual(report.Problems, want) {
+		t.Fatalf("problems = %#v, quer %#v", report.Problems, want)
+	}
+}
+
+func TestReadReportFailedWithProblems(t *testing.T) {
+	root := t.TempDir()
+	writeReport(t, root, "t1", `---
+status: failed
+model: fake
+---
+
+Falhou em dois pontos.
+
+- parser ignora CRLF
+- falta teste de cancelamento
+texto solto
+- terceiro problema
+`)
+
+	report, err := New(root).ReadReport(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("ReadReport: %v", err)
+	}
+	if report.Status != StatusFailed {
+		t.Fatalf("status = %q, quer %q", report.Status, StatusFailed)
+	}
+	want := []string{
+		"parser ignora CRLF",
+		"falta teste de cancelamento",
+		"terceiro problema",
+	}
+	if !reflect.DeepEqual(report.Problems, want) {
+		t.Fatalf("problems = %#v, quer %#v", report.Problems, want)
+	}
+	if !strings.Contains(report.Body, "Falhou em dois pontos") {
+		t.Fatalf("body = %q", report.Body)
+	}
+}
+
+func TestReadReportCRLF(t *testing.T) {
+	root := t.TempDir()
+	writeReport(t, root, "t1", "---\r\nstatus: failed\r\n---\r\n\r\n- um\r\n- dois\r\n")
+
+	report, err := New(root).ReadReport(context.Background(), "t1")
+	if err != nil {
+		t.Fatalf("ReadReport: %v", err)
+	}
+	want := []string{"um", "dois"}
+	if !reflect.DeepEqual(report.Problems, want) {
+		t.Fatalf("problems = %#v, quer %#v", report.Problems, want)
+	}
+}
+
+func TestReadReportInvalid(t *testing.T) {
+	tests := map[string]string{
+		"sem frontmatter": "status: passed\n",
+		"sem fechamento":  "---\nstatus: passed\n",
+		"sem status":      "---\nmodel: fake\n---\nok\n",
+		"status invalido": "---\nstatus: talvez\n---\nok\n",
+	}
+
+	for name, content := range tests {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeReport(t, root, "t1", content)
+			if _, err := New(root).ReadReport(context.Background(), "t1"); err == nil {
+				t.Fatal("erro esperado")
+			}
+		})
+	}
+}
+
+func TestReadReportMissingFile(t *testing.T) {
+	if _, err := New(t.TempDir()).ReadReport(context.Background(), "t1"); err == nil {
+		t.Fatal("ReadReport sem arquivo: erro esperado")
+	}
+}
+
+func TestInvalidTaskID(t *testing.T) {
+	h := New(t.TempDir())
+	for _, id := range []string{"", "..", "../x", "a/b"} {
+		if err := h.WriteBrief(context.Background(), id, "x"); err == nil {
+			t.Errorf("WriteBrief(%q): erro esperado", id)
+		}
+		if _, err := h.ReadReport(context.Background(), id); err == nil {
+			t.Errorf("ReadReport(%q): erro esperado", id)
+		}
+	}
+}

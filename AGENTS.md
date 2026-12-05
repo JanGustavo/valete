@@ -1,0 +1,57 @@
+# Valete — contexto
+
+CLI em Go que orquestra agentes de IA (dev e QA) por troca de tarefas.
+O Valete NUNCA chama modelo: só roteia mensagens, guarda estado e mostra telemetria.
+
+## Regras (valem para toda tarefa)
+- Uma tarefa por sessão. Faça SÓ o que a tarefa pede.
+- Altere apenas o pacote indicado. Não mexa em outros pacotes.
+- Um pacote = um objetivo. Máx. ~300 linhas por arquivo.
+- Depende de interfaces, nunca de implementações concretas.
+- Sem estado global. Sem init() com efeito colateral.
+- Stdlib primeiro. Dependências permitidas: cobra, bubbletea, lipgloss, fsnotify.
+- Todo pacote novo tem testes. `go vet ./... && go test -race ./...` deve passar.
+- Erros com contexto: fmt.Errorf("pacote: ação: %w", err).
+- Ao terminar: mostre o resultado dos comandos acima e liste os arquivos criados/alterados. Depois PARE e espere "próxima".
+- Testes NUNCA executam o agy real (gasta cota). Use Runner injetável e as fixtures.
+
+## Estrutura (Fase 1 pronta e testada)
+cmd/valete/                 entrypoint cobra: run, status
+internal/agent/             interface Agent, Request, Event, Info, Usage, QuotaLine
+internal/agent/fake/        FakeAgent (simulado, para testes)
+internal/agent/agenttest/   suíte RunConformance, vale para QUALQUER adapter
+internal/agent/registry/    mapa nome -> factory de agentes
+internal/agent/agy/         adapter Antigravity (FASE 2, em construção)
+internal/agent/claude/      adapter Claude Code (fase 3, outro dev)
+internal/state/             state.json (tarefas, sessões, tentativas)
+internal/handoff/           brief.md e report.md
+internal/orchestrator/      máquina de estados e loop dev↔QA
+internal/tui/               painel Bubble Tea, tema baralho
+
+## Contrato do Agent (não alterar)
+- O primeiro evento é "init" com o SessionID (novo ou retomado).
+- O canal fecha após exatamente UM evento "result" OU "error".
+- Cancelar o ctx encerra o canal.
+
+## Estados
+IDLE → RUNNING → WAITING → COMPLETED | FAILED
+Limite de tentativas por tarefa e timeout; ao estourar, para e pede humano.
+
+## Tema
+Vermelho #C8102E, creme #F5F0E6, tinta #1A1A1A. Naipes ♥ ♦ ♠ ♣.
+Painel inicial mínimo; Enter expande detalhes (▾).
+
+## Referência: Antigravity CLI (agy)
+- Turno único: agy -p "<prompt>" --output-format stream-json [--model ID] [--effort low|medium|high|xhigh|max] [--conversation ID] [--sandbox] [--mode accept-edits|auto|plan] [--print-timeout 10m]
+- Os modelos têm o esforço no ID (ex.: gemini-4-hydrogen-low, claude-opus-5-5-high). Liste com `agy models` (SÓ texto, sem --output-format nesta versão; cada linha é "<id>  <nome>").
+- Cota: `agy usage --output-format json` (não gasta cota, não cria conversa). O JSON tem o formato de um result; os dados ficam em command.data.groups[].buckets[]:
+  grupo: {name: "Gemini Models" | "Claude and GPT models", buckets: [...]}
+  bucket: {window: "weekly" | "5h", remaining_fraction: 0..1, reset_time: RFC3339 UTC}
+  reset_time "1970-01-01T00:00:00Z" = janela ainda não iniciada.
+- Eventos NDJSON em stdout, um por linha:
+  {"event":"init","conversation_id":"...","init":{"model":"gemini-4-hydrogen-low","cwd":"...","tools":[...],"permission_mode":"always-proceed"}}
+  {"event":"step_update","step_update":{"conversation_id":"...","step_index":1,"state":"ACTIVE|DONE","step_type":"user_input|agent_response|...","text_delta":"...","duration_seconds":2.08,"usage":{"input_tokens":10301,"output_tokens":50,"thinking_tokens":40,"cache_read_tokens":0,"total_tokens":10351}}}
+  {"event":"result","result":{"conversation_id":"...","status":"SUCCESS","response":"...","duration_seconds":2.1,"num_turns":1,"usage":{...},"finished_reason":"print_timeout|interrupted|error (ausente se normal)","error":"..."}}
+- Erro de execução: exit code 3 e linha AGY_ERROR no stderr. --conversation inexistente: exit != 0 imediato, sem criar sessão.
+- Em modo -p o padrão é permission_mode "always-proceed": o agente executa comandos e escreve arquivos sem pedir. NUNCA use --dangerously-skip-permissions por padrão; prefira --sandbox.
+- Fixtures reais em internal/agent/agy/testdata/: stream_ok.ndjson, usage.json, models.txt.

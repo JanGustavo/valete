@@ -1,0 +1,155 @@
+package state
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// stateFile é o formato serializado de .valete/state.json.
+type stateFile struct {
+	Tasks []Task `json:"tasks"`
+}
+
+// FileStore persiste o estado em .valete/state.json com escrita atômica
+// (arquivo temporário + rename).
+type FileStore struct {
+	path string
+
+	mu sync.Mutex
+}
+
+// NewFileStore cria um FileStore cujo estado fica em root/.valete/state.json.
+func NewFileStore(root string) *FileStore {
+	return &FileStore{path: filepath.Join(root, ".valete", "state.json")}
+}
+
+// Path devolve o caminho do arquivo de estado.
+func (s *FileStore) Path() string { return s.path }
+
+// List implementa Store.
+func (s *FileStore) List(ctx context.Context) ([]Task, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("state: listar: %w", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	return append([]Task(nil), data.Tasks...), nil
+}
+
+// Get implementa Store.
+func (s *FileStore) Get(ctx context.Context, id string) (Task, error) {
+	if err := ctx.Err(); err != nil {
+		return Task{}, fmt.Errorf("state: obter: %w", err)
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.read()
+	if err != nil {
+		return Task{}, err
+	}
+	for _, task := range data.Tasks {
+		if task.ID == id {
+			return task, nil
+		}
+	}
+	return Task{}, fmt.Errorf("state: obter %q: %w", id, ErrNotFound)
+}
+
+// Save implementa Store.
+func (s *FileStore) Save(ctx context.Context, task Task) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("state: salvar: %w", err)
+	}
+	if task.ID == "" {
+		return fmt.Errorf("state: salvar: id vazio")
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	data, err := s.read()
+	if err != nil {
+		return err
+	}
+
+	replaced := false
+	for i := range data.Tasks {
+		if data.Tasks[i].ID == task.ID {
+			data.Tasks[i] = task
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		data.Tasks = append(data.Tasks, task)
+	}
+	return s.write(data)
+}
+
+// read devolve o estado gravado; arquivo ausente equivale a estado vazio.
+func (s *FileStore) read() (stateFile, error) {
+	raw, err := os.ReadFile(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return stateFile{}, nil
+	}
+	if err != nil {
+		return stateFile{}, fmt.Errorf("state: ler %s: %w", s.path, err)
+	}
+
+	var data stateFile
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return stateFile{}, fmt.Errorf("state: decodificar %s: %w", s.path, err)
+	}
+	return data, nil
+}
+
+// write grava o estado atomicamente: temporário no mesmo diretório + rename.
+func (s *FileStore) write(data stateFile) error {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("state: criar diretório %s: %w", dir, err)
+	}
+
+	raw, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return fmt.Errorf("state: codificar estado: %w", err)
+	}
+	raw = append(raw, '\n')
+
+	tmp, err := os.CreateTemp(dir, "state-*.tmp")
+	if err != nil {
+		return fmt.Errorf("state: criar temporário em %s: %w", dir, err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return fmt.Errorf("state: escrever temporário: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("state: sincronizar temporário: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("state: fechar temporário: %w", err)
+	}
+	if err := os.Rename(tmpName, s.path); err != nil {
+		return fmt.Errorf("state: renomear temporário: %w", err)
+	}
+	return nil
+}
