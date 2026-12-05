@@ -114,10 +114,19 @@ Códigos de saída: 0 ok, 1 falha na tarefa, 2 uso/config inválida, 3 agente/pe
 	)
 	root.InitDefaultHelpCmd()
 	root.InitDefaultCompletionCmd()
+	root.InitDefaultHelpFlag()
+	root.InitDefaultVersionFlag()
+	if f := root.Flags().Lookup("help"); f != nil {
+		f.Usage = "exibe ajuda sobre o comando"
+	}
+	if f := root.Flags().Lookup("version"); f != nil {
+		f.Usage = "exibe a versão do valete"
+	}
 	for _, sub := range root.Commands() {
 		switch sub.Name() {
 		case "help":
 			sub.Short = "Exibe ajuda sobre qualquer comando"
+			sub.Aliases = []string{"h", "ajuda"}
 		case "completion":
 			sub.Short = "Gera script de autocompletar para o shell"
 		}
