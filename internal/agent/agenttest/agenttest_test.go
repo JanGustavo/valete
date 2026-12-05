@@ -2,6 +2,7 @@ package agenttest_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/agent/agenttest"
@@ -16,4 +17,13 @@ func TestFakeAgentConformance(t *testing.T) {
 			Replies: []fake.Reply{{Text: "ok"}},
 		})
 	})
+}
+
+func TestFakeAgentConformanceWithOptions(t *testing.T) {
+	agenttest.RunConformanceWithOptions(t, func() agent.Agent {
+		return fake.New(fake.Config{
+			Replies: []fake.Reply{{Text: "ok"}},
+			Delay:   50 * time.Millisecond,
+		})
+	}, agenttest.Options{Timeout: 5 * time.Second})
 }

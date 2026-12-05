@@ -32,6 +32,7 @@ func briefContent(goal string, attempt int, text string) string {
 func qaPrompt(task state.Task) string {
 	return fmt.Sprintf(
 		"Valide a tarefa %q.\n"+
+			"Antes do veredito, inspecione os arquivos, compile e execute os testes (use go build e go test quando existirem).\n"+
 			"Brief: .valete/tasks/%s/brief.md\n"+
 			"Escreva o veredito em .valete/tasks/%s/report.md seguindo EXATAMENTE este formato:\n"+
 			"---\n"+

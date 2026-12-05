@@ -14,7 +14,39 @@ var (
 	ErrTimeout              = errors.New("agy: tempo de impressão esgotado")
 	ErrInterrupted          = errors.New("agy: execução interrompida")
 	ErrBinaryNotFound       = errors.New("agy: binário não encontrado no PATH")
+	ErrPermissionDenied     = errors.New("agy: permissão negada no modo headless")
 )
+
+// PermissionDeniedError lista as ações que o agy negou e sugere --allow.
+type PermissionDeniedError struct {
+	Actions []string
+	Stderr  string
+}
+
+func (e *PermissionDeniedError) Error() string {
+	msg := ErrPermissionDenied.Error()
+	if len(e.Actions) > 0 {
+		msg += ": ações negadas: " + strings.Join(e.Actions, ", ")
+	}
+	msg += `; use --allow "<comando>" para liberar o comando`
+	if detail := strings.TrimSpace(e.Stderr); detail != "" {
+		msg += " (stderr: " + truncateStderr(detail) + ")"
+	}
+	return msg
+}
+
+// Unwrap permite errors.Is(err, ErrPermissionDenied).
+func (e *PermissionDeniedError) Unwrap() error { return ErrPermissionDenied }
+
+// truncateStderr limita o stderr exibido na mensagem de erro.
+func truncateStderr(s string) string {
+	const limit = 300
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit-1]) + "…"
+}
 
 // AgentFailedError carrega o exit code e o stderr de uma falha de execução.
 type AgentFailedError struct {
@@ -79,6 +111,28 @@ func (e *ResultError) Error() string {
 // Unwrap permite errors.Is contra ErrTimeout, ErrInterrupted ou
 // ErrAgentFailed.
 func (e *ResultError) Unwrap() error { return e.Kind }
+
+// permissionDeniedError detecta a negação automática do modo headless:
+// denied_actions preenchido, ou response vazia com o aviso no stderr.
+func permissionDeniedError(res *wireResult, stderr string) error {
+	actions := make([]string, 0, len(res.DeniedActions))
+	for _, denied := range res.DeniedActions {
+		name := strings.TrimSpace(denied.DisplayName)
+		if name == "" {
+			name = strings.TrimSpace(denied.Action)
+		}
+		if name != "" {
+			actions = append(actions, name)
+		}
+	}
+	if len(actions) > 0 {
+		return &PermissionDeniedError{Actions: actions, Stderr: stderr}
+	}
+	if strings.TrimSpace(res.Response) == "" && strings.Contains(stderr, "headless mode cannot prompt") {
+		return &PermissionDeniedError{Stderr: stderr}
+	}
+	return nil
+}
 
 // resultError classifica um result terminal.
 func resultError(res *wireResult) error {

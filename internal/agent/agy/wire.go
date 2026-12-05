@@ -57,14 +57,21 @@ type wireStepUpdate struct {
 }
 
 type wireResult struct {
-	ConversationID  string     `json:"conversation_id"`
-	Status          string     `json:"status"`
-	Response        string     `json:"response"`
-	DurationSeconds float64    `json:"duration_seconds"`
-	NumTurns        int        `json:"num_turns"`
-	Usage           *wireUsage `json:"usage"`
-	FinishedReason  string     `json:"finished_reason"`
-	Error           string     `json:"error"`
+	ConversationID  string             `json:"conversation_id"`
+	Status          string             `json:"status"`
+	Response        string             `json:"response"`
+	DurationSeconds float64            `json:"duration_seconds"`
+	NumTurns        int                `json:"num_turns"`
+	Usage           *wireUsage         `json:"usage"`
+	FinishedReason  string             `json:"finished_reason"`
+	Error           string             `json:"error"`
+	DeniedActions   []wireDeniedAction `json:"denied_actions"`
+}
+
+// wireDeniedAction é uma ação negada pelo modo headless.
+type wireDeniedAction struct {
+	Action      string `json:"action"`
+	DisplayName string `json:"display_name"`
 }
 
 type wireUsage struct {

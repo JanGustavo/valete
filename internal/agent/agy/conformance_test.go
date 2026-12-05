@@ -3,6 +3,7 @@ package agy
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/agent/agenttest"
@@ -15,9 +16,9 @@ func TestConformanceReal(t *testing.T) {
 		t.Skip("defina VALETE_AGY_E2E=1 para rodar contra o agy real (consome cota)")
 	}
 
-	agenttest.RunConformance(t, func() agent.Agent {
+	agenttest.RunConformanceWithOptions(t, func() agent.Agent {
 		cfg := DefaultConfig()
 		cfg.Model = "gemini-4-hydrogen-low"
 		return New(cfg)
-	})
+	}, agenttest.Options{Timeout: 120 * time.Second})
 }

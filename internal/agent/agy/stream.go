@@ -18,16 +18,18 @@ const maxLineBytes = 1 << 20
 
 // Agent é o adapter do Antigravity.
 type Agent struct {
-	bin          string
-	model        string
-	effort       string
-	workDir      string
-	sandbox      bool
-	mode         string
-	printTimeout time.Duration
-	logDir       string
-	role         string
-	runner       Runner
+	bin             string
+	model           string
+	effort          string
+	workDir         string
+	sandbox         bool
+	mode            string
+	printTimeout    time.Duration
+	logDir          string
+	role            string
+	allowRules      []string
+	skipPermissions bool
+	runner          Runner
 
 	mu       sync.Mutex
 	turn     int
@@ -82,6 +84,7 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	initSent := false
 	sawInit := false
 	terminal := false
+	var pending *wireResult
 
 	ensureInit := func() bool {
 		if initSent {
@@ -163,21 +166,9 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 			if !ensureInit() {
 				return
 			}
-			if isSuccess(res) {
-				emit(ctx, ch, agent.Event{
-					Kind:      agent.EventResult,
-					SessionID: sessionID,
-					Text:      res.Response,
-					Usage:     toUsage(res.Usage),
-					Duration:  fromSeconds(res.DurationSeconds),
-				})
-			} else {
-				emit(ctx, ch, agent.Event{
-					Kind:      agent.EventError,
-					SessionID: sessionID,
-					Err:       resultError(res),
-				})
-			}
+			// O veredito só é emitido após o wait, porque a detecção de
+			// negação headless depende do stderr do processo.
+			pending = res
 			terminal = true
 
 		default:
@@ -193,7 +184,12 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	exitCode, stderr, waitErr := wait()
 	log.finish(exitCode, stderr)
 
-	if terminal || ctx.Err() != nil {
+	if pending != nil {
+		emitResult(ctx, ch, sessionID, pending, stderr)
+		return
+	}
+
+	if ctx.Err() != nil {
 		return
 	}
 
@@ -228,47 +224,6 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	}
 }
 
-func (a *Agent) args(req agent.Request) []string {
-	args := []string{"-p", req.Prompt, "--output-format", "stream-json"}
-	if req.SessionID != "" {
-		args = append(args, "--conversation", req.SessionID)
-	}
-
-	model := req.Model
-	if model == "" {
-		model = a.model
-	}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-
-	effort := req.Effort
-	if effort == "" {
-		effort = a.effort
-	}
-	if effort != "" {
-		args = append(args, "--effort", effort)
-	}
-
-	if a.sandbox {
-		args = append(args, "--sandbox")
-	}
-	if a.mode != "" {
-		args = append(args, "--mode", a.mode)
-	}
-	if a.printTimeout > 0 {
-		args = append(args, "--print-timeout", formatTimeout(a.printTimeout))
-	}
-	return args
-}
-
-func (a *Agent) directory(req agent.Request) string {
-	if req.WorkDir != "" {
-		return req.WorkDir
-	}
-	return a.workDir
-}
-
 // emit entrega ev, desistindo se o ctx for cancelado.
 func emit(ctx context.Context, ch chan<- agent.Event, ev agent.Event) bool {
 	select {
@@ -277,6 +232,31 @@ func emit(ctx context.Context, ch chan<- agent.Event, ev agent.Event) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// emitResult emite o único evento terminal do turno.
+func emitResult(ctx context.Context, ch chan<- agent.Event, sessionID string, res *wireResult, stderr string) {
+	if err := permissionDeniedError(res, stderr); err != nil {
+		emit(ctx, ch, agent.Event{Kind: agent.EventError, SessionID: sessionID, Err: err})
+		return
+	}
+
+	if isSuccess(res) {
+		emit(ctx, ch, agent.Event{
+			Kind:      agent.EventResult,
+			SessionID: sessionID,
+			Text:      res.Response,
+			Usage:     toUsage(res.Usage),
+			Duration:  fromSeconds(res.DurationSeconds),
+		})
+		return
+	}
+
+	emit(ctx, ch, agent.Event{
+		Kind:      agent.EventError,
+		SessionID: sessionID,
+		Err:       resultError(res),
+	})
 }
 
 func isSuccess(res *wireResult) bool {

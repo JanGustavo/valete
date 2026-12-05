@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ type Orchestrator struct {
 	Handoff     Handoff
 	MaxAttempts int
 	Timeout     time.Duration
+
+	// LogDir é o diretório dos logs por turno, citado nas mensagens de
+	// falha. Vazio usa .valete/logs.
+	LogDir string
 }
 
 // Run inicia a tarefa e devolve o canal de eventos para a UI. O consumidor
@@ -146,6 +152,11 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 		}
 		if qa.err != nil {
 			lastErr = agentError("qa", attempt, qa.err)
+			// Sem report.md a causa real quase sempre é o erro do próprio
+			// agente; cite o arquivo ausente e onde procurar os logs.
+			if _, reportErr := o.Handoff.ReadReport(runCtx, task.ID); errors.Is(reportErr, fs.ErrNotExist) {
+				lastErr = o.missingReportError(task.ID, lastErr)
+			}
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Role: "qa", Attempt: attempt, Err: lastErr})
 			continue
 		}
@@ -160,7 +171,11 @@ func (o *Orchestrator) run(ctx context.Context, goal string, ch chan<- Event) {
 
 		report, err := o.Handoff.ReadReport(runCtx, task.ID)
 		if err != nil {
-			lastErr = fmt.Errorf("orchestrator: ler report: %w", err)
+			if errors.Is(err, fs.ErrNotExist) {
+				lastErr = o.missingReportError(task.ID, nil)
+			} else {
+				lastErr = fmt.Errorf("orchestrator: ler report: %w", err)
+			}
 			emit(runCtx, ch, Event{Kind: EventError, TaskID: task.ID, Err: lastErr})
 			continue
 		}
@@ -254,6 +269,20 @@ func (o *Orchestrator) saveTask(ctx context.Context, task *state.Task) error {
 // preservando a causa original para errors.Is/As.
 func agentError(role string, attempt int, err error) error {
 	return fmt.Errorf("orchestrator: %s falhou na tentativa %d: %w", role, attempt, err)
+}
+
+// missingReportError descreve o QA que terminou sem gravar report.md,
+// preservando a causa do agente quando houver e apontando os logs.
+func (o *Orchestrator) missingReportError(taskID string, cause error) error {
+	logs := o.LogDir
+	if logs == "" {
+		logs = filepath.Join(".valete", "logs")
+	}
+	err := fmt.Errorf("orchestrator: o QA terminou sem gravar report.md (tarefa %s); logs: %s", taskID, logs)
+	if cause != nil {
+		return fmt.Errorf("%w; erro do agente: %w", err, cause)
+	}
+	return err
 }
 
 // interruptError descreve a parada da tarefa, distinguindo timeout de

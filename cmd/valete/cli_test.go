@@ -155,7 +155,7 @@ func TestRunUnknownAgent(t *testing.T) {
 }
 
 func TestBuildRegistryHasFakeAndAgy(t *testing.T) {
-	reg, err := buildRegistry("gemini-4-hydrogen-low", t.TempDir(), "dev", t.TempDir())
+	reg, err := buildRegistry("gemini-4-hydrogen-low", t.TempDir(), "dev", t.TempDir(), nil, false)
 	if err != nil {
 		t.Fatalf("buildRegistry: %v", err)
 	}
@@ -214,5 +214,52 @@ func TestRunHasLogDirFlag(t *testing.T) {
 	cmd := newRunCmd(t.TempDir())
 	if cmd.Flags().Lookup("log-dir") == nil {
 		t.Fatal("flag --log-dir ausente")
+	}
+}
+
+func TestRunHasPermissionFlags(t *testing.T) {
+	cmd := newRunCmd(t.TempDir())
+	if cmd.Flags().Lookup("skip-permissions") == nil {
+		t.Fatal("flag --skip-permissions ausente")
+	}
+	allow := cmd.Flags().Lookup("allow")
+	if allow == nil {
+		t.Fatal("flag --allow ausente")
+	}
+	if err := cmd.Flags().Set("allow", "go test"); err != nil {
+		t.Fatalf("--allow: %v", err)
+	}
+	if err := cmd.Flags().Set("allow", "make"); err != nil {
+		t.Fatalf("--allow repetido: %v", err)
+	}
+	values, err := cmd.Flags().GetStringArray("allow")
+	if err != nil {
+		t.Fatalf("GetStringArray: %v", err)
+	}
+	if len(values) != 2 || values[0] != "go test" || values[1] != "make" {
+		t.Fatalf("--allow = %#v, quer [go test make]", values)
+	}
+}
+
+func TestRunSkipPermissionsWarnsInRed(t *testing.T) {
+	_, errOut, err := execute(t, t.TempDir(), "run", "--goal", "criar parser", "--skip-permissions")
+	if err != nil {
+		t.Fatalf("run: %v\nstderr: %s", err, errOut)
+	}
+	if !strings.Contains(errOut, "\x1b[31m") {
+		t.Fatalf("aviso sem vermelho: %q", errOut)
+	}
+	if !strings.Contains(errOut, "--dangerously-skip-permissions") {
+		t.Fatalf("aviso sem a flag perigosa: %q", errOut)
+	}
+}
+
+func TestRunWithoutSkipPermissionsHasNoWarning(t *testing.T) {
+	_, errOut, err := execute(t, t.TempDir(), "run", "--goal", "criar parser")
+	if err != nil {
+		t.Fatalf("run: %v\nstderr: %s", err, errOut)
+	}
+	if strings.Contains(errOut, "dangerously-skip-permissions") {
+		t.Fatalf("aviso inesperado sem opt-in: %q", errOut)
 	}
 }

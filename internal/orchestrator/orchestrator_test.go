@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -373,4 +374,88 @@ func lastStateEvent(t *testing.T, events []Event) Event {
 		}
 	}
 	return last
+}
+
+func TestQAPromptAsksToInspectAndTest(t *testing.T) {
+	prompt := qaPrompt(state.Task{ID: "t1", Goal: "implementar X"})
+	for _, want := range []string{
+		"Antes do veredito, inspecione os arquivos, compile e execute os testes",
+		"(use go build e go test quando existirem)",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt do QA sem %q:\n%s", want, prompt)
+		}
+	}
+}
+
+// newReportlessFixture monta um orquestrador cujo QA nunca grava report.md.
+func newReportlessFixture(t *testing.T, qa agent.Agent) *Orchestrator {
+	t.Helper()
+	root := t.TempDir()
+	return &Orchestrator{
+		Dev: fake.New(fake.Config{
+			Replies: []fake.Reply{{Text: "implementado"}},
+		}),
+		QA:          qa,
+		Store:       state.NewFileStore(root),
+		Handoff:     handoff.New(root),
+		MaxAttempts: 1,
+		LogDir:      filepath.Join(root, ".valete", "logs"),
+	}
+}
+
+func TestRunQAWithoutReportExplainsCause(t *testing.T) {
+	qa := fake.New(fake.Config{Replies: []fake.Reply{{Text: "validado"}}})
+	o := newReportlessFixture(t, qa)
+
+	ch, err := o.Run(context.Background(), "sem report")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+
+	if got := finalStatus(events); got != state.StatusFailed {
+		t.Fatalf("status final = %q, quer %q", got, state.StatusFailed)
+	}
+
+	last := lastErrorEvent(t, events)
+	msg := last.Err.Error()
+	for _, want := range []string{
+		"o QA terminou sem gravar report.md",
+		".valete/logs",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("causa %q sem %q", msg, want)
+		}
+	}
+}
+
+func TestRunQAErrorWithoutReportIncludesBothCauses(t *testing.T) {
+	qa := fake.New(fake.Config{
+		Replies: []fake.Reply{{Text: "não deveria responder"}},
+		FailAt:  1,
+	})
+	o := newReportlessFixture(t, qa)
+
+	ch, err := o.Run(context.Background(), "qa falha sem report")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	events := drain(t, ch)
+
+	last := lastErrorEvent(t, events)
+	msg := last.Err.Error()
+	for _, want := range []string{
+		"o QA terminou sem gravar report.md",
+		"fake: chamada 1",
+		"qa falhou na tentativa 1",
+		".valete/logs",
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("causa %q sem %q", msg, want)
+		}
+	}
+	if !errors.Is(errorEventForRole(t, events, "qa").Err, fake.ErrFailure) {
+		t.Fatalf("evento do qa perdeu a causa fake.ErrFailure")
+	}
 }

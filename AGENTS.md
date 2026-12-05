@@ -55,3 +55,7 @@ Painel inicial mínimo; Enter expande detalhes (▾).
 - Erro de execução: exit code 3 e linha AGY_ERROR no stderr. --conversation inexistente: exit != 0 imediato, sem criar sessão.
 - Em modo -p o padrão é permission_mode "always-proceed": o agente executa comandos e escreve arquivos sem pedir. NUNCA use --dangerously-skip-permissions por padrão; prefira --sandbox.
 - Fixtures reais em internal/agent/agy/testdata/: stream_ok.ndjson, usage.json, models.txt.
+
+- Permissões em modo -p: comandos sem regra são negados automaticamente (result SUCCESS, response vazia, "denied_actions":[{"action":"command","display_name":"Bash"}]). Regras: comando literal sem curinga, tratado como prefixo, ex.: command(go test); por sessão: --settings '{"permissions":{"allow":["command(go test)"]}}'. Encadeamento com && é avaliado parte por parte. As regras globais do usuário (agy -p "/permissions") também valem.
+- O adapter libera por padrão: go build, go test, go vet, go run, go fmt, gofmt, ls, cat, git status, git diff. `valete run --allow "<comando>"` (repetível) acrescenta regras ao Dev e ao QA; `--skip-permissions` é opt-in explícito e imprime aviso vermelho antes de passar --dangerously-skip-permissions.
+- Negação detectada (denied_actions não vazio, ou response vazia com "headless mode cannot prompt" no stderr) vira evento de erro tipado ErrPermissionDenied, mesmo com status SUCCESS, listando as ações e sugerindo --allow. Fixture: testdata/denied.ndjson.

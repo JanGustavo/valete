@@ -37,6 +37,8 @@ func newRunCmd(dir string) *cobra.Command {
 		workDir     string
 		timeout     time.Duration
 		logDir      string
+		allow       []string
+		skipPerms   bool
 	)
 
 	cmd := &cobra.Command{
@@ -65,7 +67,12 @@ func newRunCmd(dir string) *cobra.Command {
 			}
 			timeout = effective
 
-			devReg, err := buildRegistry(devModel, workDir, "dev", logDir)
+			if skipPerms {
+				fmt.Fprintf(cmd.ErrOrStderr(),
+					"\x1b[31maviso: --skip-permissions habilita --dangerously-skip-permissions: o agente executará comandos sem confirmação\x1b[0m\n")
+			}
+
+			devReg, err := buildRegistry(devModel, workDir, "dev", logDir, allow, skipPerms)
 			if err != nil {
 				return err
 			}
@@ -74,7 +81,7 @@ func newRunCmd(dir string) *cobra.Command {
 				return fmt.Errorf("run: %w", err)
 			}
 
-			qaReg, err := buildRegistry(qaModel, workDir, "qa", logDir)
+			qaReg, err := buildRegistry(qaModel, workDir, "qa", logDir, allow, skipPerms)
 			if err != nil {
 				return err
 			}
@@ -93,6 +100,7 @@ func newRunCmd(dir string) *cobra.Command {
 				Handoff:     handoff.New(workDir),
 				MaxAttempts: maxAttempts,
 				Timeout:     timeout,
+				LogDir:      logDir,
 			}
 
 			events, err := o.Run(cmd.Context(), goal)
@@ -166,6 +174,8 @@ func newRunCmd(dir string) *cobra.Command {
 	cmd.Flags().StringVar(&workDir, "workdir", "", "diretório de trabalho dos agentes (padrão: diretório atual)")
 	cmd.Flags().DurationVar(&timeout, "timeout", defaultTimeout, "timeout da tarefa inteira")
 	cmd.Flags().StringVar(&logDir, "log-dir", "", "diretório dos logs por turno (padrão: <workdir>/.valete/logs)")
+	cmd.Flags().StringArrayVar(&allow, "allow", nil, `libera um comando literal no modo headless (repetível; ex.: --allow "go test")`)
+	cmd.Flags().BoolVar(&skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
 	return cmd
 }
 
@@ -195,7 +205,7 @@ func checkAgentFlags(devName, devModel, qaName, qaModel string) error {
 }
 
 // buildRegistry registra os adapters disponíveis: fake e agy.
-func buildRegistry(model, workDir, role, logDir string) (*registry.Registry, error) {
+func buildRegistry(model, workDir, role, logDir string, allow []string, skipPermissions bool) (*registry.Registry, error) {
 	reg := registry.New()
 
 	err := reg.Register("fake", func() (agent.Agent, error) {
@@ -217,6 +227,8 @@ func buildRegistry(model, workDir, role, logDir string) (*registry.Registry, err
 		cfg.WorkDir = workDir
 		cfg.Role = role
 		cfg.LogDir = logDir
+		cfg.AllowRules = append(cfg.AllowRules, allow...)
+		cfg.SkipPermissions = skipPermissions
 		return agy.New(cfg), nil
 	})
 	if err != nil {

@@ -2,6 +2,22 @@ package agy
 
 import "time"
 
+// DefaultAllowRules são os comandos liberados no modo headless por padrão.
+func DefaultAllowRules() []string {
+	return []string{
+		"go build",
+		"go test",
+		"go vet",
+		"go run",
+		"go fmt",
+		"gofmt",
+		"ls",
+		"cat",
+		"git status",
+		"git diff",
+	}
+}
+
 // Config configura o adapter do Antigravity.
 type Config struct {
 	// Bin é o caminho do agy. Vazio usa "agy" do PATH.
@@ -32,22 +48,32 @@ type Config struct {
 
 	// Role identifica o agente nos nomes dos logs: "dev" ou "qa".
 	Role string
+
+	// AllowRules são comandos literais liberados no modo headless, sem o
+	// embrulho "command(...)". Nil usa DefaultAllowRules; um slice vazio
+	// não libera nada.
+	AllowRules []string
+
+	// SkipPermissions passa --dangerously-skip-permissions ao agy. É
+	// opt-in explícito e nunca fica ligado por padrão.
+	SkipPermissions bool
 }
 
 // DefaultConfig devolve os defaults seguros: sandbox ligado, modo
-// accept-edits e timeout de 15 minutos. Nunca habilita
-// --dangerously-skip-permissions.
+// accept-edits, timeout de 15 minutos e as regras de permissão padrão.
+// Nunca habilita --dangerously-skip-permissions.
 func DefaultConfig() Config {
 	return Config{
 		Bin:          "agy",
 		Sandbox:      true,
 		Mode:         "accept-edits",
 		PrintTimeout: 15 * time.Minute,
+		AllowRules:   DefaultAllowRules(),
 	}
 }
 
-// New cria o adapter do agy aplicando os defaults de Bin, Mode e
-// PrintTimeout quando vierem vazios.
+// New cria o adapter do agy aplicando os defaults de Bin, Mode,
+// PrintTimeout e AllowRules quando vierem vazios.
 func New(cfg Config) *Agent {
 	if cfg.Bin == "" {
 		cfg.Bin = "agy"
@@ -58,17 +84,22 @@ func New(cfg Config) *Agent {
 	if cfg.PrintTimeout == 0 {
 		cfg.PrintTimeout = 15 * time.Minute
 	}
+	if cfg.AllowRules == nil {
+		cfg.AllowRules = DefaultAllowRules()
+	}
 
 	return &Agent{
-		bin:          cfg.Bin,
-		model:        cfg.Model,
-		effort:       cfg.Effort,
-		workDir:      cfg.WorkDir,
-		sandbox:      cfg.Sandbox,
-		mode:         cfg.Mode,
-		printTimeout: cfg.PrintTimeout,
-		logDir:       cfg.LogDir,
-		role:         cfg.Role,
-		runner:       ExecRunner{Bin: cfg.Bin},
+		bin:             cfg.Bin,
+		model:           cfg.Model,
+		effort:          cfg.Effort,
+		workDir:         cfg.WorkDir,
+		sandbox:         cfg.Sandbox,
+		mode:            cfg.Mode,
+		printTimeout:    cfg.PrintTimeout,
+		logDir:          cfg.LogDir,
+		role:            cfg.Role,
+		allowRules:      append([]string(nil), cfg.AllowRules...),
+		skipPermissions: cfg.SkipPermissions,
+		runner:          ExecRunner{Bin: cfg.Bin},
 	}
 }
