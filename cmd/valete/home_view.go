@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jangustavo/valete/internal/handoff"
+	"github.com/jangustavo/valete/internal/textedit"
 	"github.com/jangustavo/valete/internal/theme"
 )
 
@@ -184,7 +185,7 @@ func (m homeModel) renderPromptModal(title, subtitle string, innerW int) string 
 		titleSt.Render(title),
 		subSt.Render(subtitle),
 		"",
-		inSt.Render("> " + m.input + "█"),
+		inSt.Width(innerW).Render(strings.Join(textedit.Box(m.input, innerW, m.promptRows()), "\n")),
 	}, "\n")
 }
 
@@ -227,7 +228,11 @@ func (m homeModel) footerHints() []string {
 			"↑↓ • Enter ativar • n novo • d • Esc",
 		}
 	case hubScreenGoalInput, hubScreenContextAdd, hubScreenContextAI:
-		return []string{"Enter confirmar • Esc cancelar"}
+		return []string{
+			"Enter confirmar • Ctrl+Shift+V colar • Alt+⌫ apagar palavra • Ctrl+U apagar linha • Esc cancelar",
+			"Enter confirmar • Alt+⌫ apagar palavra • Esc cancelar",
+			"Enter confirmar • Esc cancelar",
+		}
 	default:
 		return []string{
 			"↑/↓ navegar • Enter selecionar • n nova tarefa • p perfis • c contextos • q sair",
@@ -252,14 +257,6 @@ func truncateRunes(s string, limit int) string {
 	return string(r[:limit-1]) + "…"
 }
 
-func trimLastRuneHub(s string) string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return ""
-	}
-	return string(r[:len(r)-1])
-}
-
 // compactHeight é a altura abaixo da qual a central esconde a carta do
 // valete e o respiro interno do cartão para o menu inteiro caber.
 const compactHeight = 26
@@ -273,4 +270,13 @@ func (m homeModel) cardPadY() int {
 		return 0
 	}
 	return 1
+}
+
+// promptRows é quantas linhas a caixa de texto ocupa: o que sobra da tela
+// (cabeçalho, rodapé, borda e títulos), entre 3 e 20.
+func (m homeModel) promptRows() int {
+	if m.height <= 0 {
+		return 8
+	}
+	return min(20, max(3, m.height-12))
 }

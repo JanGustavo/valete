@@ -9,6 +9,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/config"
+	"github.com/jangustavo/valete/internal/textedit"
 )
 
 type cfgStep int
@@ -204,12 +205,8 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.profileName = name
 			m.step = stepDevAgent
 			m.cursor = 0
-		case "backspace":
-			m.textInput = trimLastRune(m.textInput)
 		default:
-			if len(msg.Runes) > 0 && msg.Type == tea.KeyRunes {
-				m.textInput += string(msg.Runes)
-			}
+			m.textInput, _ = textedit.Apply(m.textInput, msg, false)
 		}
 	case stepDevAgent, stepQAAgent:
 		opts := agentChoices
@@ -255,12 +252,8 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.applyModelChoice(val)
-			case "backspace":
-				m.textInput = trimLastRune(m.textInput)
 			default:
-				if len(msg.Runes) > 0 && msg.Type == tea.KeyRunes {
-					m.textInput += string(msg.Runes)
-				}
+				m.textInput, _ = textedit.Apply(m.textInput, msg, false)
 			}
 			return m, nil
 		}

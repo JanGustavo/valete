@@ -93,3 +93,53 @@ func TestMiniTerminalToggleAndPainted(t *testing.T) {
 		t.Fatal("tecla t de novo deveria mostrar os terminais")
 	}
 }
+
+func TestPlainMarkdownForMiniTerminal(t *testing.T) {
+	for in, want := range map[string]struct {
+		text   string
+		strong bool
+	}{
+		"**Pontos para o humano revisar:**":   {"Pontos para o humano revisar:", true},
+		"## Resultado":                        {"Resultado", true},
+		"3. **Cerne:** é a melhor `metáfora`": {"3. Cerne: é a melhor metáfora", false},
+		"  - item":                            {"  • item", false},
+	} {
+		got, strong := plainMarkdown(in)
+		if got != want.text || strong != want.strong {
+			t.Fatalf("plainMarkdown(%q) = %q,%v; quer %q,%v", in, got, strong, want.text, want.strong)
+		}
+	}
+	if g := goalTitle("# ESTRATEGISTA DE NAMING  ## SUA MISSÃO Você é"); g != "ESTRATEGISTA DE NAMING" {
+		t.Fatalf("goalTitle achatado = %q", g)
+	}
+	if g := goalTitle("# TÍTULO\r\rVocê é"); g != "TÍTULO" {
+		t.Fatalf("goalTitle com \\r = %q", g)
+	}
+}
+
+// Colar um prompt enorme no campo "novo prompt" mantém a tela no lugar.
+func TestPastedPromptStaysInsideTheBox(t *testing.T) {
+	defer theme.ForceTrueColor()()
+	m := newTestModel()
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.finished, m.inputActive = true, true
+	big := strings.Repeat("Você é um especialista sênior em naming e branding.\r", 80)
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(big)})
+	if strings.Contains(m.inputText, "\r") || strings.Count(m.inputText, "\n") != 80 {
+		t.Fatalf("texto colado não normalizado: %d quebras", strings.Count(m.inputText, "\n"))
+	}
+	view := m.View()
+	if strings.Contains(view, "\r") {
+		t.Fatal("view com \\r")
+	}
+	if n := strings.Count(view, "\n") + 1; n != 30 {
+		t.Fatalf("view com %d linhas, quer 30", n)
+	}
+	if err := theme.CheckPainted(view); err != nil {
+		t.Fatalf("buracos: %v", err)
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyBackspace, Alt: true})
+	if strings.HasSuffix(m.inputText, "branding.\n") {
+		t.Fatal("alt+backspace não apagou")
+	}
+}

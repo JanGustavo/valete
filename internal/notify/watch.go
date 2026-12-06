@@ -34,6 +34,7 @@ func Watch(ctx context.Context, events <-chan orchestrator.Event, n Notifier, t 
 	go func() {
 		defer close(out)
 		attempt := 0
+		notified := false // um aviso por tarefa, mesmo se o estado final repetir
 		for ev := range events {
 			if ev.TaskID != "" {
 				t.TaskID = ev.TaskID
@@ -44,8 +45,9 @@ func Watch(ctx context.Context, events <-chan orchestrator.Event, n Notifier, t 
 			// Repassa sempre, mesmo após cancelar: o evento final (com
 			// context.Canceled) decide o código de saída de quem consome.
 			out <- ev
-			if ev.Kind == orchestrator.EventState && ctx.Err() == nil {
+			if ev.Kind == orchestrator.EventState && ctx.Err() == nil && !notified {
 				if msg, ok := message(ev, t, attempt); ok {
+					notified = true
 					_ = n.Notify(context.WithoutCancel(ctx), msg)
 				}
 			}
@@ -84,7 +86,8 @@ func message(ev orchestrator.Event, t Task, attempt int) (Notification, bool) {
 // Title reduz um objetivo em Markdown à primeira linha com texto, sem
 // marcação (#, >, -, *, **).
 func Title(goal string) string {
-	for _, line := range strings.Split(strings.ReplaceAll(goal, "\r\n", "\n"), "\n") {
+	goal = strings.ReplaceAll(strings.ReplaceAll(goal, "\r\n", "\n"), "\r", "\n")
+	for _, line := range strings.Split(goal, "\n") {
 		s := strings.TrimLeft(strings.TrimSpace(line), "#>*-+ \t")
 		s = strings.TrimSpace(strings.NewReplacer("**", "", "__", "").Replace(s))
 		if s != "" {

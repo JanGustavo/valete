@@ -225,7 +225,11 @@ func (m Model) renderHeader(outerW int, scrollHint string) string {
 	if scrollHint != "" {
 		rightParts = append(rightParts, scrollHint)
 	}
-	rightParts = append(rightParts, formatDuration(m.elapsed()))
+	total := formatDuration(m.elapsed())
+	if !narrow {
+		total = "total " + total
+	}
+	rightParts = append(rightParts, total)
 	sep := "  •  "
 	if narrow {
 		left = "♦ VALETE"
@@ -260,7 +264,7 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	}
 	fmt.Fprintf(&b, "%s\n", lipgloss.NewStyle().MaxWidth(innerW).Render(statusLine))
 	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", goalTitle(c.goal), valueStyle, innerW))
-	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("tempo: "), surfaceSpace, valueStyle.Render(formatDuration(m.elapsed())))
+	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("tempo: "), surfaceSpace, valueStyle.Render(formatDuration(m.cardElapsed(c))))
 	if rows := m.logRows(); rows > 0 {
 		fmt.Fprintf(&b, "%s\n", c.renderLog(innerW, rows, logEmptyHint(c.role)))
 	}

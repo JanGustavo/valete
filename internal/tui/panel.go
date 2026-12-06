@@ -13,6 +13,7 @@ import (
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/orchestrator"
 	"github.com/jangustavo/valete/internal/state"
+	"github.com/jangustavo/valete/internal/textedit"
 	"github.com/jangustavo/valete/internal/theme"
 )
 
@@ -116,6 +117,7 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 		c.notes = nil
 		c.log = nil
 		c.live = agent.Usage{}
+		c.worked, c.runSince = 0, time.Time{}
 		c.lastOutput = ""
 		c.lastError = ""
 	}
@@ -210,13 +212,13 @@ func (m Model) renderPromptBox(totalW int) string {
 			Bold(true).
 			Width(innerW).
 			Render(truncate("♦ NOVO PROMPT  (Enter enviar • Esc voltar • ↑/↓ rolar)", innerW))
-		display := trimLeftRunes(m.inputText, max(10, innerW-4))
+		rows := min(10, max(3, m.height/4))
 		content = "\n" + lipgloss.NewStyle().
 			Foreground(colorCream).
 			Background(colorSurface).
 			Bold(true).
 			Width(innerW).
-			Render("> "+display+"█")
+			Render(strings.Join(textedit.Box(m.inputText, innerW, rows), "\n"))
 	}
 	return theme.Fill(lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -287,20 +289,4 @@ func chunkRunes(s string, width int) []string {
 		out = append(out, string(r))
 	}
 	return out
-}
-
-func trimLeftRunes(s string, limit int) string {
-	r := []rune(s)
-	if len(r) <= limit || limit <= 1 {
-		return s
-	}
-	return "…" + string(r[len(r)-(limit-1):])
-}
-
-func trimLastRune(s string) string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return ""
-	}
-	return string(r[:len(r)-1])
 }

@@ -97,8 +97,16 @@ func (c *card) renderLog(width, rows int, emptyHint string) string {
 			continue
 		}
 		blank = false
+		st := styles[l.kind]
+		if l.kind == logText {
+			var strong bool
+			text, strong = plainMarkdown(text)
+			if strong {
+				st = st.Bold(true).Foreground(theme.Accent)
+			}
+		}
 		for _, part := range wrapPlainText(text, inner) {
-			out = append(out, styles[l.kind].Render(part))
+			out = append(out, st.Render(part))
 		}
 	}
 	if len(out) == 0 && emptyHint != "" {
@@ -162,4 +170,27 @@ func (m Model) logRows() int {
 		return min(8, max(3, (free-16)/2))
 	}
 	return min(18, max(3, free-8))
+}
+
+// plainMarkdown tira a marcação do Markdown que o agente responde (**, `,
+// #, "- ") para o mini terminal não mostrar asteriscos crus. strong indica
+// título ou linha toda em negrito ("## Resultado", "**Pontos:**").
+func plainMarkdown(line string) (string, bool) {
+	t := strings.TrimSpace(line)
+	indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+	strong := false
+	if h := strings.TrimLeft(t, "#"); h != t && strings.HasPrefix(h, " ") {
+		t, strong = strings.TrimSpace(h), true
+	}
+	if strings.HasPrefix(t, "**") && (strings.HasSuffix(t, "**") || strings.HasSuffix(t, "**:")) && strings.Count(t, "**") == 2 {
+		strong = true
+	}
+	if strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* ") {
+		t = "• " + t[2:]
+	}
+	if t == "---" || t == "***" {
+		t = strings.Repeat("─", 12)
+	}
+	t = strings.NewReplacer("**", "", "__", "", "`", "").Replace(t)
+	return indent + t, strong
 }

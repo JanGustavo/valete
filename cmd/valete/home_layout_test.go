@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
 
@@ -49,5 +50,33 @@ func TestHomeShowsCardOnlyWhenTallEnough(t *testing.T) {
 	}
 	if strings.Contains(layoutTestModel(100, 20).View(), "╭─────╮") {
 		t.Fatal("terminal baixo deveria esconder a carta do valete")
+	}
+}
+
+// Colar (Ctrl+Shift+V) um prompt grande com quebras \r não pode
+// embaralhar a tela: a caixa tem altura fixa e mostra o fim do texto.
+func TestHomePastedGoalKeepsLayout(t *testing.T) {
+	big := "# ESTRATEGISTA DE NAMING\r\r" + strings.Repeat("Você é um especialista sênior em naming, linguística e branding.\r", 60)
+	for _, size := range []struct{ w, h int }{{190, 52}, {80, 24}, {40, 15}} {
+		m := layoutTestModel(size.w, size.h)
+		m.screen = hubScreenGoalInput
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(big)})
+		m = next.(homeModel)
+		if strings.Contains(m.input, "\r") || !strings.HasPrefix(m.input, "# ESTRATEGISTA DE NAMING\n\n") {
+			t.Fatalf("%dx%d: entrada não normalizada: %q", size.w, size.h, m.input[:40])
+		}
+		view := m.View()
+		lines := strings.Split(view, "\n")
+		if len(lines) != size.h || strings.Contains(view, "\r") {
+			t.Fatalf("%dx%d: %d linhas (ou \\r na tela)", size.w, size.h, len(lines))
+		}
+		for i, l := range lines {
+			if lipgloss.Width(l) > size.w {
+				t.Fatalf("%dx%d: linha %d larga demais (%d)", size.w, size.h, i, lipgloss.Width(l))
+			}
+		}
+		if !strings.Contains(view, "█") || !strings.Contains(lines[len(lines)-1], "Enter") {
+			t.Fatalf("%dx%d: cursor ou rodapé sumiu:\n%s", size.w, size.h, view)
+		}
 	}
 }

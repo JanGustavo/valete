@@ -10,6 +10,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/handoff"
 	"github.com/jangustavo/valete/internal/state"
+	"github.com/jangustavo/valete/internal/textedit"
 )
 
 type hubActionKind int
@@ -223,8 +224,6 @@ func (m homeModel) handleInputScreen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.input = ""
 		return m, nil
-	case "backspace":
-		m.input = trimLastRuneHub(m.input)
 	case "enter":
 		text := strings.TrimSpace(m.input)
 		if text == "" {
@@ -259,11 +258,9 @@ func (m homeModel) handleInputScreen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	default:
-		if msg.Type == tea.KeySpace {
-			m.input += " "
-		} else if len(msg.Runes) > 0 && msg.Type == tea.KeyRunes {
-			m.input += string(msg.Runes)
-		}
+		// Regra de contexto é uma linha; objetivo e pedido à IA aceitam
+		// texto colado com várias linhas (Markdown).
+		m.input, _ = textedit.Apply(m.input, msg, m.screen != hubScreenContextAdd)
 	}
 	return m, nil
 }
