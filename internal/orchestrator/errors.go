@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jangustavo/valete/internal/agent"
 	"path/filepath"
+	"strings"
 
 	"github.com/jangustavo/valete/internal/state"
 )
@@ -69,7 +71,10 @@ func (o *Orchestrator) withResumeHint(taskID string, cause error) error {
 			hint += ` --allow "<cmd>"`
 		}
 		for _, suggestion := range suggestions {
-			hint += fmt.Sprintf(" --allow %q", suggestion)
+			hint += " --allow " + agent.QuoteArg(suggestion)
+		}
+		if len(suggestions) > 0 {
+			hint += fmt.Sprintf(`; para liberar sempre, adicione "allow": [%s] ao papel em .valete/config.json`, quotedList(suggestions))
 		}
 	}
 
@@ -102,4 +107,12 @@ func (o *Orchestrator) conclude(ctx context.Context, ch chan<- Event, task *stat
 	if cause != nil {
 		emit(ctx, ch, Event{Kind: EventError, TaskID: task.ID, Err: cause})
 	}
+}
+
+func quotedList(items []string) string {
+	q := make([]string, len(items))
+	for i, it := range items {
+		q[i] = fmt.Sprintf("%q", it)
+	}
+	return strings.Join(q, ", ")
 }

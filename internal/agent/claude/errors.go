@@ -3,6 +3,7 @@ package claude
 import (
 	"errors"
 	"fmt"
+	"github.com/jangustavo/valete/internal/agent"
 	"os/exec"
 	"strings"
 )
@@ -39,7 +40,7 @@ func (e *PermissionDeniedError) Error() string {
 	if suggestions := e.AllowSuggestions(); len(suggestions) > 0 {
 		flags := make([]string, 0, len(suggestions))
 		for _, s := range suggestions {
-			flags = append(flags, fmt.Sprintf("--allow %q", s))
+			flags = append(flags, "--allow "+agent.QuoteArg(s))
 		}
 		msg += ". Tente: " + strings.Join(flags, ", ")
 	} else if len(e.Commands) == 0 {
@@ -74,7 +75,7 @@ func (e *PermissionDeniedError) AllowSuggestions() []string {
 	for _, command := range e.Commands {
 		for _, segment := range splitCommand(command) {
 			if !coveredByRules(segment, e.Rules) {
-				add(segment)
+				add(agent.SuggestRule(segment))
 			}
 		}
 	}

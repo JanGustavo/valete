@@ -12,7 +12,7 @@ import (
 // rede (go get, go mod tidy, go install) ficam fora: para liberá-los use
 // --allow ou .valete/config.json.
 func DefaultAllowRules() []string {
-	return []string{
+	return append([]string{
 		"go build",
 		"go test",
 		"go vet",
@@ -30,7 +30,7 @@ func DefaultAllowRules() []string {
 		"find",
 		"git status",
 		"git diff",
-	}
+	}, agent.ReadOnlyAllowRules()...)
 }
 
 // DefaultTurnTimeout limita um turno do claude quando Config.TurnTimeout é zero.

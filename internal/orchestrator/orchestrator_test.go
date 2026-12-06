@@ -380,7 +380,8 @@ func lastStateEvent(t *testing.T, events []Event) Event {
 func TestQAPromptAsksToInspectAndTest(t *testing.T) {
 	prompt := qaPrompt(state.Task{ID: "t1", Goal: "implementar X"})
 	for _, want := range []string{
-		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat.",
+		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail.",
+		"não use sed, awk nem pipes",
 		"Rode comandos simples, um por vez.",
 		"Se um comando for negado, diga no report qual foi e use status: failed.",
 	} {
@@ -624,3 +625,25 @@ func writeReportFromPrompt(t *testing.T, root, prompt, content string) {
 	}
 	t.Fatalf("Brief path não encontrado no prompt:\n%s", prompt)
 }
+
+// A dica de retomada cita as regras com segurança para o shell e mostra
+// como liberar de vez no .valete/config.json.
+func TestResumeHintSuggestsSafeRulesAndConfig(t *testing.T) {
+	o := &Orchestrator{}
+	err := o.withResumeHint("t9", fakeDenied{rules: []string{"sed -n", "echo $p"}})
+	msg := err.Error()
+	for _, want := range []string{
+		`valete resume t9 --allow "sed -n" --allow 'echo $p'`,
+		`"allow": ["sed -n", "echo $p"] ao papel em .valete/config.json`,
+	} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("dica sem %q:\n%s", want, msg)
+		}
+	}
+}
+
+type fakeDenied struct{ rules []string }
+
+func (fakeDenied) Error() string                { return "negado" }
+func (fakeDenied) PermissionDenied() bool       { return true }
+func (f fakeDenied) AllowSuggestions() []string { return f.rules }

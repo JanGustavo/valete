@@ -3,6 +3,7 @@ package agy
 import (
 	"errors"
 	"fmt"
+	"github.com/jangustavo/valete/internal/agent"
 	"os/exec"
 	"strings"
 )
@@ -37,7 +38,7 @@ func (e *PermissionDeniedError) Error() string {
 		if suggestions := e.AllowSuggestions(); len(suggestions) > 0 {
 			flags := make([]string, 0, len(suggestions))
 			for _, suggestion := range suggestions {
-				flags = append(flags, fmt.Sprintf("--allow %q", suggestion))
+				flags = append(flags, "--allow "+agent.QuoteArg(suggestion))
 			}
 			msg += ". Tente: " + strings.Join(flags, ", ")
 			msg += " (possivelmente; as regras globais do usuário não são conhecidas)"
@@ -64,8 +65,9 @@ func (e *PermissionDeniedError) Permanent() bool { return true }
 // PermissionDenied sinaliza ao orquestrador que a falha é de permissão.
 func (e *PermissionDeniedError) PermissionDenied() bool { return true }
 
-// AllowSuggestions devolve os segmentos de comando não cobertos por Rules,
-// na ordem em que apareceram e sem repetição.
+// AllowSuggestions devolve as regras (programa + subcomando ou flag, ver
+// agent.SuggestRule) dos segmentos não cobertos por Rules, na ordem em que
+// apareceram e sem repetição.
 func (e *PermissionDeniedError) AllowSuggestions() []string {
 	var (
 		out  []string
@@ -73,11 +75,12 @@ func (e *PermissionDeniedError) AllowSuggestions() []string {
 	)
 	for _, command := range e.Commands {
 		for _, segment := range splitCommand(command) {
-			if coveredByRules(segment, e.Rules) || seen[segment] {
+			rule := agent.SuggestRule(segment)
+			if coveredByRules(segment, e.Rules) || rule == "" || seen[rule] {
 				continue
 			}
-			seen[segment] = true
-			out = append(out, segment)
+			seen[rule] = true
+			out = append(out, rule)
 		}
 	}
 	return out
