@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -86,6 +87,7 @@ type homeModel struct {
 	statusMsg string
 	width     int
 	height    int
+	asciiArt  bool // TERM=dumb: arte e naipes em ASCII
 	chosen    hubAction
 }
 
@@ -100,6 +102,8 @@ func newHomeModel(ctx context.Context, dir string, deps cliDeps, snap hubSnapsho
 		screen: hubScreenMenu,
 		width:  96,
 		height: 30,
+		// Sem Unicode confiável em TERM=dumb: a carta do valete vira ASCII.
+		asciiArt: os.Getenv("TERM") == "dumb",
 	}
 }
 
@@ -113,9 +117,9 @@ func (m homeModel) menuItems() []hubMenuItem {
 	}
 	items = append(items,
 		hubMenuItem{label: "▶ Iniciar nova tarefa agora", open: hubScreenGoalInput},
-		hubMenuItem{label: "📝 Contextos do Projeto, Dev (♥) e QA (♠)  [ver / editar / IA]", open: hubScreenContext},
+		hubMenuItem{label: "≡ Contextos: Projeto, Dev ♥ e QA ♠", open: hubScreenContext},
 		hubMenuItem{label: "⇄ Perfis e modelos (alternar ativo • criar novo • excluir)", open: hubScreenProfiles},
-		hubMenuItem{label: "📖 Guia rápido de uso", kind: hubActionGuide},
+		hubMenuItem{label: "? Guia rápido de uso", kind: hubActionGuide},
 		hubMenuItem{label: "✕ Sair", kind: hubActionQuit},
 	)
 	return items

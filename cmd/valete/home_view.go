@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jangustavo/valete/internal/handoff"
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 func (m homeModel) View() string {
@@ -17,12 +18,13 @@ func (m homeModel) View() string {
 	cardW := min(104, max(48, outerW-6))
 	innerW := max(24, cardW-4)
 
-	left := "♦ VALETE — CENTRAL DO PROJETO ♣"
-	right := "v" + strings.TrimPrefix(version, "v")
+	// O nome e a versão já aparecem na carta do valete; a faixa só situa a tela.
+	left := "♦ central do projeto"
+	right := "♣"
 	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
 	header := lipgloss.NewStyle().
-		Background(cfgRed).
-		Foreground(cfgCream).
+		Background(cfgCard).
+		Foreground(cfgAccent).
 		Bold(true).
 		Padding(0, 1).
 		Width(outerW).
@@ -62,7 +64,7 @@ func (m homeModel) View() string {
 		BorderBackground(cfgInk).
 		Background(cfgCard).
 		Foreground(cfgCream).
-		Padding(1, 2).
+		Padding(m.cardPadY(), 2).
 		Width(cardW).
 		Render(body)
 
@@ -74,15 +76,7 @@ func (m homeModel) View() string {
 		Width(outerW).
 		Render(truncateText(m.footerHint(), max(20, outerW-2)))
 
-	full := lipgloss.NewStyle().
-		Background(cfgInk).
-		Foreground(cfgCream).
-		Render(header + "\n\n" + centered + "\n\n" + footer)
-
-	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, full, lipgloss.WithWhitespaceBackground(cfgInk))
-	}
-	return full
+	return theme.Frame(m.width, m.height, header, centered, footer, cfgInk)
 }
 
 func (m homeModel) renderMenuBody(innerW int) string {
@@ -91,13 +85,19 @@ func (m homeModel) renderMenuBody(innerW int) string {
 	valSt := lipgloss.NewStyle().Foreground(cfgCyan).Background(cfgCard).Bold(true)
 	sp := lipgloss.NewStyle().Background(cfgCard).Render(" ")
 
+	banner := theme.Banner(theme.BannerInfo{
+		Version: version,
+		Dev:     m.snap.devSummary,
+		QA:      m.snap.qaSummary,
+		Dir:     m.snap.dir,
+	}, theme.BannerOptions{Width: innerW, ASCII: m.asciiArt, Background: cfgCard})
+
 	var lines []string
+	if !m.compact() {
+		lines = append(lines, banner, "")
+	}
 	lines = append(lines,
-		titleSt.Render("Estado do Repositório"),
-		lblSt.Render("Diretório:")+sp+valSt.Render(truncateText(m.snap.dir, max(20, innerW-12))),
 		lblSt.Render("Perfil ativo:")+sp+valSt.Render(m.snap.profileLabel)+sp+lblSt.Render("(salvos: "+truncateText(m.snap.profilesLine, max(16, innerW-36))+")"),
-		lblSt.Render("Dev (♥):")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(truncateText(m.snap.devSummary, max(20, innerW-10))),
-		lblSt.Render("QA  (♠):")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(truncateText(m.snap.qaSummary, max(20, innerW-10))),
 		lblSt.Render("Memória QA:")+sp+lipgloss.NewStyle().Foreground(cfgGreen).Background(cfgCard).Render(m.snap.qaSession),
 		lblSt.Render("Tarefas:")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(fmt.Sprintf("%d registrada(s)", m.snap.totalTasks)),
 		"",
@@ -240,4 +240,19 @@ func trimLastRuneHub(s string) string {
 		return ""
 	}
 	return string(r[:len(r)-1])
+}
+
+// compactHeight é a altura abaixo da qual a central esconde a carta do
+// valete e o respiro interno do cartão para o menu inteiro caber.
+const compactHeight = 26
+
+func (m homeModel) compact() bool {
+	return m.height > 0 && m.height < compactHeight
+}
+
+func (m homeModel) cardPadY() int {
+	if m.compact() {
+		return 0
+	}
+	return 1
 }

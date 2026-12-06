@@ -8,31 +8,30 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 //go:embed FIRST_USE.md
 var firstUseMarkdown string
 
 var (
-	colorRed       = lipgloss.Color("#C8102E")
-	colorRedBright = lipgloss.Color("#FF6B7D")
-	colorCream     = lipgloss.Color("#F5F0E6")
-	colorInk       = lipgloss.Color("#1A1A1A")
-	colorCard      = lipgloss.Color("#222026")
-	colorCodeBg    = lipgloss.Color("#161519")
-	colorQuoteBg   = lipgloss.Color("#2A241D")
-	colorInlineBg  = lipgloss.Color("#28303D")
-	colorBorder    = lipgloss.Color("#3D3742")
-	colorMuted     = lipgloss.Color("#9C9488")
-	colorCyan      = lipgloss.Color("#38BDF8")
-	colorGold      = lipgloss.Color("#FBBF24")
-	colorGreen     = lipgloss.Color("#4ADE80")
+	// Paleta suave compartilhada (internal/theme).
+	colorRed       = theme.FocusBorder
+	colorRedBright = theme.Danger
+	colorCream     = theme.Text
+	colorInk       = theme.Ink
+	colorCard      = theme.Surface
+	colorCodeBg    = theme.CodeSurface
+	colorQuoteBg   = theme.QuoteSurface
+	colorInlineBg  = theme.InlineSurface
+	colorBorder    = theme.Hairline
+	colorMuted     = theme.Muted
+	colorCyan      = theme.Info
+	colorGold      = theme.Warning
+	colorGreen     = theme.Success
 
-	h1Style = lipgloss.NewStyle().
-		Background(colorRed).
-		Foreground(colorCream).
-		Bold(true).
-		Padding(0, 1)
+	h1Style = theme.Title()
 
 	sectionTitleStyle = lipgloss.NewStyle().
 				Foreground(colorGold).

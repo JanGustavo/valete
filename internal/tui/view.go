@@ -9,26 +9,24 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/state"
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 var (
-	colorRed       = lipgloss.Color("#C8102E")
-	colorRedBright = lipgloss.Color("#FF6B7D")
-	colorCream     = lipgloss.Color("#F5F0E6")
-	colorInk       = lipgloss.Color("#1A1A1A")
-	colorSurface   = lipgloss.Color("#232127")
-	colorErrorBg   = lipgloss.Color("#2B1B1F")
-	colorBorder    = lipgloss.Color("#3D3742")
-	colorMuted     = lipgloss.Color("#9C9488")
-	colorGreen     = lipgloss.Color("#4ADE80")
-	colorAmber     = lipgloss.Color("#FBBF24")
-	colorCyan      = lipgloss.Color("#38BDF8")
+	// Paleta suave compartilhada (internal/theme).
+	colorRed       = theme.FocusBorder
+	colorRedBright = theme.Danger
+	colorCream     = theme.Text
+	colorInk       = theme.Ink
+	colorSurface   = theme.Surface
+	colorErrorBg   = theme.ErrorSurface
+	colorBorder    = theme.Hairline
+	colorMuted     = theme.Muted
+	colorGreen     = theme.Success
+	colorAmber     = theme.Warning
+	colorCyan      = theme.Info
 
-	headerStyle = lipgloss.NewStyle().
-			Background(colorRed).
-			Foreground(colorCream).
-			Bold(true).
-			Padding(0, 1)
+	headerStyle = theme.Title()
 
 	labelStyle = lipgloss.NewStyle().
 			Background(colorSurface).
@@ -81,27 +79,10 @@ func (m Model) View() string {
 	header := m.renderHeader(outerW, scrollHint)
 	helpText := m.footerHelp(scrollHint != "")
 	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
-	bottomParts := []string{header, "", strings.Join(bodyLines, "\n"), "", footer}
 	if m.toast != "" {
-		bottomParts = append(bottomParts, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
+		footer = lipgloss.JoinVertical(lipgloss.Left, footer, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
 	}
-
-	full := lipgloss.NewStyle().
-		Background(colorInk).
-		Foreground(colorCream).
-		Render(lipgloss.JoinVertical(lipgloss.Left, bottomParts...))
-
-	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(
-			m.width,
-			m.height,
-			lipgloss.Center,
-			lipgloss.Top,
-			full,
-			lipgloss.WithWhitespaceBackground(colorInk),
-		)
-	}
-	return full
+	return theme.Frame(m.width, m.height, header, strings.Join(bodyLines, "\n"), footer, colorInk)
 }
 
 func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) string {
@@ -141,7 +122,7 @@ func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) strin
 			Foreground(colorCream).
 			Padding(0, 1).
 			Width(totalW).
-			Render(lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render("⏳ Inicializando modelos e cota do agy..."))
+			Render(lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render("• Inicializando modelos e cota do agy…"))
 		sections = append(sections, "", bootBox)
 	}
 	if m.lastError != "" {

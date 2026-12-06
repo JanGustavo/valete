@@ -7,19 +7,23 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 var (
-	cfgRed     = lipgloss.Color("#C8102E")
-	cfgRedSoft = lipgloss.Color("#FF6B7D")
-	cfgCream   = lipgloss.Color("#F5F0E6")
-	cfgInk     = lipgloss.Color("#1A1A1A")
-	cfgCard    = lipgloss.Color("#222026")
-	cfgBorder  = lipgloss.Color("#3D3742")
-	cfgMuted   = lipgloss.Color("#9C9488")
-	cfgCyan    = lipgloss.Color("#38BDF8")
-	cfgGold    = lipgloss.Color("#FBBF24")
-	cfgGreen   = lipgloss.Color("#4ADE80")
+	// Paleta suave compartilhada (internal/theme). cfgRed é a borda de foco;
+	// o vermelho puro da marca não é usado como fundo de faixa.
+	cfgRed     = theme.FocusBorder
+	cfgRedSoft = theme.Danger
+	cfgAccent  = theme.Accent
+	cfgCream   = theme.Text
+	cfgInk     = theme.Ink
+	cfgCard    = theme.Surface
+	cfgBorder  = theme.Hairline
+	cfgMuted   = theme.Muted
+	cfgCyan    = theme.Info
+	cfgGold    = theme.Warning
+	cfgGreen   = theme.Success
 )
 
 func (m configureModel) View() string {
@@ -39,8 +43,8 @@ func (m configureModel) View() string {
 	right := m.stepProgressLabel()
 	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
 	header := lipgloss.NewStyle().
-		Background(cfgRed).
-		Foreground(cfgCream).
+		Background(cfgCard).
+		Foreground(cfgAccent).
 		Bold(true).
 		Padding(0, 1).
 		Width(outerW).
@@ -69,15 +73,7 @@ func (m configureModel) View() string {
 		Width(outerW).
 		Render("↑/↓ selecionar • Enter confirmar • Ctrl+B voltar • Esc cancelar")
 
-	full := lipgloss.NewStyle().
-		Background(cfgInk).
-		Foreground(cfgCream).
-		Render(header + "\n\n" + centered + "\n\n" + footer)
-
-	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Top, full, lipgloss.WithWhitespaceBackground(cfgInk))
-	}
-	return full
+	return theme.Frame(m.width, m.height, header, centered, footer, cfgInk)
 }
 
 func (m configureModel) renderStepBody(innerW int) string {
