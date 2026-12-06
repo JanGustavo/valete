@@ -2,6 +2,8 @@
 
 ## Não lançado
 
+## v1.1.1 (2026-12-06)
+
 ### Mudanças
 - **Campos de texto como no terminal**: colar com Ctrl+Shift+V um prompt grande (com várias linhas) mantém a tela no lugar — a caixa tem altura fixa, mostra o fim do texto e quantas linhas/caracteres ficaram acima; as quebras `\r` que o XFCE cola viram quebras de linha de verdade (antes embaralhavam a tela e o objetivo virava uma linha só). Alt+Backspace e Ctrl+W apagam a palavra anterior; Ctrl+U apaga a linha. Vale para a central, o painel (novo prompt) e o `configure`.
 - **Selecionar com o mouse copia**: o painel não captura mais o mouse, então selecionar texto funciona como no terminal normal (copia para a seleção do sistema); a roda continua rolando pelo próprio terminal.
