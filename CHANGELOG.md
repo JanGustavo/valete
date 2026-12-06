@@ -2,6 +2,15 @@
 
 ## Não lançado
 
+## v1.2.0 (2026-12-06)
+
+Suporte ao OpenCode CLI (v1.x e v2.x) como agente Dev e QA.
+
+### Novidades
+- **Adapter OpenCode (`internal/agent/opencode`)**: executa turnos via `opencode run --format json` com detecção automática da versão major (`opencode --version`, cacheada na instância) para compatibilidade com v1.x e v2.x — no v2 usa `--standalone` (garantindo aplicação de `OPENCODE_CONFIG_CONTENT`), `--model provider/model#variant` e `--auto`; no v1 usa `--model` + `--variant`. Interpreta ferramentas de ambas as versões (`shell`/`bash`, `path`/`filePath`), acumula tokens por step (`input`, `output`, `reasoning`, `cache`), mapeia erros do stream (inclusive saídas com exit 0 como `provider.free-limit`/429, autenticação e sessão inexistente) e converte auto-rejeições headless em `PermissionDeniedError` com sugestões `--allow`. Expõe também `ListModels` (`opencode models`) e `ListSessions` (`opencode session list --format json`).
+- **Integração CLI**: `--dev opencode` e `--qa opencode` em `run`, `resume`, `configure` (flags e assistente TUI) e autocompletar; `valete models --agent opencode` lista modelos do OpenCode sem gastar cota; `valete doctor` verifica presença e versão (`v1`/`v2`) do `opencode` (opcional quando não usado na config); gestão de sessões persistentes de QA na central e em `valete context`.
+- **Fixtures reais e E2E**: fixtures capturadas do OpenCode v2.4.5 e formato v1 em `internal/agent/opencode/testdata/`, suíte de conformidade `agenttest.RunConformance` (v1 e v2) e E2E com binário falso em `cmd/valete/e2e_opencode_test.go`.
+
 ## v1.1.3 (2026-12-06)
 
 ### Correções
