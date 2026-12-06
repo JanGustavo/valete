@@ -151,7 +151,7 @@ func renderSectionCard(sec sectionBlock, totalW int) string {
 	if body != "" {
 		content += "\n" + body
 	}
-	return sectionCardStyle.Width(totalW).Render(content)
+	return theme.Fill(sectionCardStyle.Width(totalW).Render(content), 0, colorCard)
 }
 
 func renderSectionLines(lines []string, innerW int, bg lipgloss.TerminalColor) string {
@@ -176,7 +176,9 @@ func renderSectionLines(lines []string, innerW int, bg lipgloss.TerminalColor) s
 		}
 		styledLines := make([]string, len(codeBuf))
 		for i, cl := range codeBuf {
-			styledLines[i] = colorizeCodeLine(cl, codeLang)
+			// O destaque de sintaxe fecha cada palavra com reset, que apaga
+			// também o fundo do bloco: Fill devolve o fundo depois de cada um.
+			styledLines[i] = theme.Fill(colorizeCodeLine(cl, codeLang), 0, colorCodeBg)
 		}
 		block := codeBlockStyle.
 			BorderBackground(bg).

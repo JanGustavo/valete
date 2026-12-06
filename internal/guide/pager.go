@@ -176,22 +176,7 @@ func (m pagerModel) View() string {
 		"↑↓ rolar • PgUp/PgDn • g/G • q sair"), footerRight,
 		lipgloss.NewStyle().Background(colorCard).Foreground(colorMuted))
 
-	full := lipgloss.NewStyle().
-		Background(colorInk).
-		Foreground(colorCream).
-		Render(header + "\n\n" + centeredBody + "\n\n" + footer)
-
-	if m.width > 0 && m.height > 0 {
-		return lipgloss.Place(
-			m.width,
-			m.height,
-			lipgloss.Center,
-			lipgloss.Top,
-			full,
-			lipgloss.WithWhitespaceBackground(colorInk),
-		)
-	}
-	return full
+	return theme.Frame(m.width, m.height, header, centeredBody, footer, colorInk)
 }
 
 // RunPager abre o guia em um visualizador interativo rolável no terminal.

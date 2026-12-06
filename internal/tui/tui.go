@@ -94,6 +94,7 @@ type card struct {
 	goal       string
 	attempts   int
 	tokens     agent.Usage
+	live       agent.Usage // prévia do turno em andamento (EventProgress)
 	notes      []string
 	lastOutput string
 	lastError  string
@@ -472,9 +473,16 @@ func (m *Model) apply(ev orchestrator.Event) {
 	}
 	switch ev.Kind {
 	case orchestrator.EventState:
-		m.status = ev.Status
-		for _, c := range m.cards {
-			c.status = ev.Status
+		m.applyState(ev.Status)
+	case orchestrator.EventTurn:
+		m.applyTurn(ev.Role)
+	case orchestrator.EventProgress:
+		if c := m.cardFor(ev.Role); c != nil && ev.Usage != nil {
+			c.live = addUsage(c.live, *ev.Usage)
+		}
+	case orchestrator.EventInfo:
+		if c := m.cardFor(ev.Role); c != nil && ev.Info != nil {
+			c.info = mergeInfo(c.info, *ev.Info)
 		}
 	case orchestrator.EventAttempt:
 		m.attempt = ev.Attempt
@@ -495,6 +503,7 @@ func (m *Model) apply(ev orchestrator.Event) {
 			c.tokens.Thinking += ev.Usage.Thinking
 			c.tokens.CacheRead += ev.Usage.CacheRead
 			c.tokens.Total += ev.Usage.Total
+			c.live = agent.Usage{} // o total oficial do turno substitui a prévia
 		}
 	case orchestrator.EventError:
 		if ev.Err != nil {

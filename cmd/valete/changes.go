@@ -24,7 +24,26 @@ type gitChangesReader struct {
 	workDir string
 }
 
+// Mensagens para quando não dá para mostrar diff: não são erros da tarefa,
+// então viram texto explicativo em vez de "aviso: exit status 128".
+const (
+	noRepoNotice = "Esta pasta não é um repositório git, então não há diff para mostrar.\n" +
+		"O que o Dev entregou e o parecer do QA estão em .valete/tasks/<id>/ (brief.md e report.md).\n" +
+		"Para ver as mudanças aqui nas próximas tarefas: git init"
+	noGitNotice = "git não encontrado: instale o git para ver aqui os arquivos alterados.\n" +
+		"O que o Dev entregou e o parecer do QA estão em .valete/tasks/<id>/ (brief.md e report.md)."
+)
+
 func (r gitChangesReader) ReadChanges(ctx context.Context) (string, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return noGitNotice, nil
+	}
+	if _, err := runGit(ctx, r.workDir, "rev-parse", "--is-inside-work-tree"); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("consultar git: %w", ctx.Err())
+		}
+		return noRepoNotice, nil
+	}
 	statusOut, err := runGit(ctx, r.workDir, "status", "--short", "--untracked-files=all")
 	if err != nil {
 		return "", fmt.Errorf("consultar git status: %w", err)

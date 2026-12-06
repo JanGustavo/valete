@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"context"
 	"io"
 	"strings"
 	"testing"
@@ -176,5 +177,32 @@ func TestSendPassesSlashCommandPromptVerbatim(t *testing.T) {
 	}
 	if hasArgPair(runner.args, "--model", "y") {
 		t.Fatalf("texto do prompt virou flag: %v", runner.args)
+	}
+}
+
+// O progresso do raciocínio (system/thinking_tokens) vira EventStepDone com
+// só tokens de thinking, para a UI mostrar o turno andando antes da resposta.
+func TestSendReportsThinkingProgress(t *testing.T) {
+	a := newTestAgent(streamRunner(t, "thinking.ndjson"))
+	events := send(t, a, agent.Request{Prompt: "pense"})
+
+	if events[0].Kind != agent.EventInit {
+		t.Fatalf("primeiro evento = %+v, quer init", events[0])
+	}
+	var thinking []int
+	for _, ev := range events {
+		if ev.Kind == agent.EventStepDone && ev.Usage != nil && ev.Usage.Thinking > 0 {
+			thinking = append(thinking, ev.Usage.Thinking)
+		}
+	}
+	if len(thinking) != 2 || thinking[0] != 100 || thinking[1] != 150 {
+		t.Fatalf("progresso de thinking = %v, quer [100 150] (deltas)", thinking)
+	}
+	if last := lastEvent(t, events); last.Kind != agent.EventResult || last.Usage.Output != 260 {
+		t.Fatalf("último evento = %+v, quer result com output 260", last)
+	}
+	info, err := a.Info(context.Background())
+	if err != nil || info.Model != "claude-opus-5-5" {
+		t.Fatalf("Info depois do turno = %+v, %v; quer modelo do init", info, err)
 	}
 }

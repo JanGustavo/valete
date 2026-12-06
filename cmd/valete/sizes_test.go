@@ -55,3 +55,21 @@ func TestConfigureFitsEveryTerminalSize(t *testing.T) {
 		}
 	}
 }
+
+func TestHubAndConfigureHaveNoTransparentHoles(t *testing.T) {
+	defer theme.ForceTrueColor()()
+	for _, s := range theme.TerminalSizes {
+		for _, sc := range []hubScreen{hubScreenMenu, hubScreenGoalInput, hubScreenContext, hubScreenProfiles} {
+			m := sizedHub(sc, s.W, s.H)
+			m.statusMsg = "erro: algo deu errado ao salvar"
+			if err := theme.CheckPainted(m.View()); err != nil {
+				t.Errorf("central/%d %dx%d: %v", sc, s.W, s.H, err)
+			}
+		}
+		m := newConfigureModel("/p/.valete/config.json", config.Config{}, nil)
+		next, _ := m.Update(tea.WindowSizeMsg{Width: s.W, Height: s.H})
+		if err := theme.CheckPainted(next.(configureModel).View()); err != nil {
+			t.Errorf("configure %dx%d: %v", s.W, s.H, err)
+		}
+	}
+}

@@ -156,3 +156,17 @@ func TestTUISessionBootstrapperRunsFakeCycle(t *testing.T) {
 	}
 	boot.drainAll()
 }
+
+// Fora de um repositório git (ex.: rodar o valete na home), a caixa de
+// mudanças explica a situação em vez de exibir "exit status 128".
+func TestGitChangesReaderOutsideRepoExplainsInsteadOfFailing(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(dir))
+	got, err := gitChangesReader{workDir: dir}.ReadChanges(context.Background())
+	if err != nil {
+		t.Fatalf("ReadChanges fora de repo devolveu erro: %v", err)
+	}
+	if got != noRepoNotice || strings.Contains(got, "exit status") {
+		t.Fatalf("texto = %q, quer o aviso amigável", got)
+	}
+}

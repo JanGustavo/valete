@@ -53,6 +53,7 @@ func (m configureModel) View() string {
 		Padding(1, padX).
 		Width(cardW).
 		Render(body)
+	card = theme.Fill(card, 0, cfgCard)
 
 	centered := lipgloss.PlaceHorizontal(outerW, lipgloss.Center, card, lipgloss.WithWhitespaceBackground(cfgInk))
 	footer := theme.Bar(outerW, theme.Hint(outerW,

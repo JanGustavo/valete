@@ -20,6 +20,9 @@ type wireEvent struct {
 	// system/init
 	Model string `json:"model"`
 
+	// system/thinking_tokens: estimativa de tokens de raciocínio do turno.
+	EstimatedTokensDelta int `json:"estimated_tokens_delta"`
+
 	// system/permission_denied
 	ToolName  string `json:"tool_name"`
 	ToolUseID string `json:"tool_use_id"`

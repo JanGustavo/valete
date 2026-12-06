@@ -1,5 +1,14 @@
 # Changelog
 
+## Não lançado
+
+### Correções
+- **Painel mostra o turno ao vivo**: cada carta tem o próprio estado (quem trabalha fica `RUNNING`, o outro `WAITING`; antes as duas copiavam o estado da tarefa) e o título diz quem está trabalhando (`DEV ♥ trabalhando`). Durante o turno a carta mostra o progresso (`pensando · ~19.4k`), inclusive o raciocínio do Claude antes da primeira resposta, que antes deixava `tokens: 0` por minutos.
+- **Modelo e cota atualizados após cada turno**: o orquestrador emite `EventInfo` com o `Info()` do agente depois do turno; antes o painel lia só no início, quando o `claude` ainda não sabia o modelo nem a cota (`modelo: —`, `cota: —`).
+- **Sem buracos transparentes**: espaços de preenchimento do lipgloss e resets do destaque de sintaxe deixavam células sem fundo, que vazavam o conteúdo antigo do terminal (ou o fundo, em terminais com transparência). `theme.Fill` repinta cada caixa com o próprio fundo e a tela com o fundo do painel; os testes verificam cada tela em todos os tamanhos.
+- **Pasta sem git**: a caixa de mudanças explica que não há diff e onde estão `brief.md`/`report.md`, em vez de `exit status 128: fatal: not a git repository`.
+- **Objetivo em Markdown**: a carta mostra só o título (`ESTRATEGISTA DE NAMING…`) em vez de `# ESTRATEGISTA… ## SUA MISSÃO Você…`.
+
 ## v1.0.0 (2026-12-05)
 
 Primeira versão estável: Dev e QA podem ser o `agy` (Antigravity) ou o `claude` (Claude Code), em qualquer combinação.

@@ -149,6 +149,17 @@ func (s *turnStream) handle(ev *wireEvent) bool {
 			s.sawInit = true
 			s.a.rememberModel(ev.Model)
 			return s.ensureInit()
+		case "thinking_tokens":
+			// Progresso do raciocínio: o Claude pode pensar por minutos antes
+			// da primeira mensagem. Vira um passo com só tokens de thinking
+			// (estimados) para a UI mostrar que o turno está andando.
+			if ev.EstimatedTokensDelta > 0 {
+				if !s.ensureInit() {
+					return false
+				}
+				d := ev.EstimatedTokensDelta
+				return s.emit(agent.Event{Kind: agent.EventStepDone, Usage: &agent.Usage{Thinking: d, Total: d}})
+			}
 		case "permission_denied":
 			s.denied = append(s.denied, wireDenial{
 				ToolName:  ev.ToolName,
