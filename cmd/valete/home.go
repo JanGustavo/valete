@@ -83,7 +83,7 @@ type homeModel struct {
 	cursor    int
 	tab       int // 0=project, 1=dev, 2=qa
 	scroll    int
-	input     string
+	input     textedit.Field
 	busy      bool
 	statusMsg string
 	width     int
@@ -184,12 +184,12 @@ func (m homeModel) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.cursor = 0
 		case "n":
 			m.screen = hubScreenGoalInput
-			m.input = ""
+			m.input = textedit.Field{}
 		case "enter":
 			it := items[m.cursor]
 			if it.open != hubScreenMenu {
 				m.screen = it.open
-				m.input = ""
+				m.input = textedit.Field{}
 				m.scroll = 0
 				m.cursor = 0
 				return m, nil
@@ -222,10 +222,10 @@ func (m homeModel) handleInputScreen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.screen = hubScreenContext
 		}
-		m.input = ""
+		m.input = textedit.Field{}
 		return m, nil
 	case "enter":
-		text := strings.TrimSpace(m.input)
+		text := strings.TrimSpace(m.input.Text)
 		if text == "" {
 			m.statusMsg = "digite um texto antes de confirmar"
 			return m, nil
@@ -244,14 +244,14 @@ func (m homeModel) handleInputScreen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 				m.statusMsg = fmt.Sprintf("regra adicionada em %s", sc)
 			}
-			m.input = ""
+			m.input = textedit.Field{}
 			m.screen = hubScreenContext
 		case hubScreenContextAI:
 			sc := contextTabScopes[m.tab]
 			m.busy = true
 			m.statusMsg = fmt.Sprintf("aguarde: agente refatorando contexto (%s)...", sc)
 			instruction := text
-			m.input = ""
+			m.input = textedit.Field{}
 			return m, func() tea.Msg {
 				_, err := refactorContextWithAI(m.ctx, m.dir, m.dir, sc, instruction, contextAIOptions{}, m.deps)
 				return aiRefactorDoneMsg{scope: sc, err: err}
@@ -260,7 +260,7 @@ func (m homeModel) handleInputScreen(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	default:
 		// Regra de contexto é uma linha; objetivo e pedido à IA aceitam
 		// texto colado com várias linhas (Markdown).
-		m.input, _ = textedit.Apply(m.input, msg, m.screen != hubScreenContextAdd)
+		m.input.Apply(msg, m.screen != hubScreenContextAdd)
 	}
 	return m, nil
 }
@@ -287,11 +287,11 @@ func (m homeModel) handleContextScreen(key string) (tea.Model, tea.Cmd) {
 		m.scroll++
 	case "a":
 		m.screen = hubScreenContextAdd
-		m.input = ""
+		m.input = textedit.Field{}
 		m.statusMsg = ""
 	case "r", "i":
 		m.screen = hubScreenContextAI
-		m.input = ""
+		m.input = textedit.Field{}
 		m.statusMsg = ""
 	case "e":
 		m.chosen = hubAction{kind: hubActionEditFile, scope: contextTabScopes[m.tab]}

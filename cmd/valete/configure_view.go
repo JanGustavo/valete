@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/textedit"
 	"github.com/jangustavo/valete/internal/theme"
 )
 
@@ -111,7 +112,7 @@ func (m configureModel) renderStepBody(innerW int) string {
 			titleSt.Render("Nome do novo perfil"),
 			hintSt.Render("Perfis existentes são preservados. Use nomes como 'economico', 'desempenho' ou 'rapido'."),
 			"",
-			valSt.Render("> " + m.textInput + "█"),
+			inputBox(textedit.Field{Text: m.textInput, After: m.textAfter}, innerW, 2, valSt),
 		}, "\n")
 	case stepDevAgent:
 		return titleSt.Render("Agente para DEV (♥)") + "\n\n" +
@@ -129,7 +130,7 @@ func (m configureModel) renderStepBody(innerW int) string {
 				titleSt.Render("Modelo para " + role),
 				hintSt.Render("Catálogo de modelos indisponível; digite o ID manualmente (ex.: gemini-4-hydrogen-low)."),
 				"",
-				valSt.Render("> " + m.textInput + "█"),
+				inputBox(textedit.Field{Text: m.textInput, After: m.textAfter}, innerW, 2, valSt),
 			}, "\n")
 		}
 		items := m.modelOptions(m.step == stepQAModel)

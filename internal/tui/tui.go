@@ -132,7 +132,7 @@ type Model struct {
 	reportSummary string
 	pageScroll    int
 	inputActive   bool
-	inputText     string
+	inputText     textedit.Field
 	toast         string
 	toastTTL      int
 	clock         func() time.Time // nil: time.Now (injetável nos testes)
@@ -249,7 +249,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "i", "n", "/":
 			if m.finished && m.starter != nil {
 				m.inputActive = true
-				m.inputText = ""
+				m.inputText = textedit.Field{}
 				m.scrollToBottom()
 			}
 		case "y":
@@ -343,11 +343,11 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.inputActive = false
 		return m, nil
-	case "up":
-		m.scrollBy(-3)
-		return m, nil
-	case "down":
-		m.scrollBy(3)
+	case "up", "down":
+		// Com várias linhas, ↑/↓ movem o cursor; com uma só, rolam a tela.
+		if !m.inputText.Apply(msg, true) {
+			m.scrollBy(map[string]int{"up": -3, "down": 3}[msg.String()])
+		}
 		return m, nil
 	case "pgup":
 		m.scrollBy(-m.viewportStep())
@@ -356,7 +356,7 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.scrollBy(m.viewportStep())
 		return m, nil
 	case "enter":
-		goal := strings.TrimSpace(m.inputText)
+		goal := strings.TrimSpace(m.inputText.Text)
 		if goal == "" {
 			m.toast = "digite um objetivo antes de enviar"
 			m.toastTTL = toastTicks
@@ -365,7 +365,7 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.inputActive = false
 		return m, m.startTaskCmd(goal)
 	default:
-		m.inputText, _ = textedit.Apply(m.inputText, msg, true)
+		m.inputText.Apply(msg, true)
 		return m, nil
 	}
 }

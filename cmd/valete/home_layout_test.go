@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 func layoutTestModel(w, h int) homeModel {
@@ -56,14 +59,15 @@ func TestHomeShowsCardOnlyWhenTallEnough(t *testing.T) {
 // Colar (Ctrl+Shift+V) um prompt grande com quebras \r não pode
 // embaralhar a tela: a caixa tem altura fixa e mostra o fim do texto.
 func TestHomePastedGoalKeepsLayout(t *testing.T) {
+	defer theme.ForceTrueColor()() // para o cursor (vídeo reverso) sair na tela
 	big := "# ESTRATEGISTA DE NAMING\r\r" + strings.Repeat("Você é um especialista sênior em naming, linguística e branding.\r", 60)
 	for _, size := range []struct{ w, h int }{{190, 52}, {80, 24}, {40, 15}} {
 		m := layoutTestModel(size.w, size.h)
 		m.screen = hubScreenGoalInput
 		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(big)})
 		m = next.(homeModel)
-		if strings.Contains(m.input, "\r") || !strings.HasPrefix(m.input, "# ESTRATEGISTA DE NAMING\n\n") {
-			t.Fatalf("%dx%d: entrada não normalizada: %q", size.w, size.h, m.input[:40])
+		if strings.Contains(m.input.Text, "\r") || !strings.HasPrefix(m.input.Text, "# ESTRATEGISTA DE NAMING\n\n") {
+			t.Fatalf("%dx%d: entrada não normalizada: %q", size.w, size.h, m.input.Text[:40])
 		}
 		view := m.View()
 		lines := strings.Split(view, "\n")
@@ -75,7 +79,7 @@ func TestHomePastedGoalKeepsLayout(t *testing.T) {
 				t.Fatalf("%dx%d: linha %d larga demais (%d)", size.w, size.h, i, lipgloss.Width(l))
 			}
 		}
-		if !strings.Contains(view, "█") || !strings.Contains(lines[len(lines)-1], "Enter") {
+		if !regexp.MustCompile(`\x1b\[[0-9;]*\b7\b`).MatchString(view) || !strings.Contains(lines[len(lines)-1], "Enter") {
 			t.Fatalf("%dx%d: cursor ou rodapé sumiu:\n%s", size.w, size.h, view)
 		}
 	}

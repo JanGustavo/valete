@@ -67,6 +67,7 @@ type configureModel struct {
 	cancelled       bool
 
 	textInput string
+	textAfter int // runas depois do cursor em textInput
 	filter    string
 	cursor    int
 	errMsg    string
@@ -206,7 +207,7 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.step = stepDevAgent
 			m.cursor = 0
 		default:
-			m.textInput, _ = textedit.Apply(m.textInput, msg, false)
+			m.editText(msg)
 		}
 	case stepDevAgent, stepQAAgent:
 		opts := agentChoices
@@ -253,7 +254,7 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 				m.applyModelChoice(val)
 			default:
-				m.textInput, _ = textedit.Apply(m.textInput, msg, false)
+				m.editText(msg)
 			}
 			return m, nil
 		}
@@ -486,4 +487,12 @@ func runConfigureWizard(ctx context.Context, targetPath string, existing config.
 		return configureResult{}, nil
 	}
 	return model.result(), nil
+}
+
+// editText aplica a tecla ao campo de linha única (nome do perfil, ID do
+// modelo) com cursor, Home/End e atalhos de palavra.
+func (m *configureModel) editText(msg tea.KeyMsg) {
+	f := textedit.Field{Text: m.textInput, After: m.textAfter}
+	f.Apply(msg, false)
+	m.textInput, m.textAfter = f.Text, f.After
 }

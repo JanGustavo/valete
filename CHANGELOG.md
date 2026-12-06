@@ -2,6 +2,9 @@
 
 ## Não lançado
 
+### Mudanças
+- **Cursor nos campos de texto**: setas ←/→ (e ↑/↓ em texto com várias linhas), Home/End, Ctrl+A/Ctrl+E, Ctrl+Home/Ctrl+End, Alt+←/→ ou Ctrl+←/→ (palavra), Delete/Ctrl+D, Alt+D (apaga a palavra seguinte), Ctrl+K (apaga até o fim da linha) e Ctrl+U (até o início). Digitar e colar inserem no cursor, desenhado em vídeo reverso; a caixa acompanha o cursor e mostra quanto ficou acima/abaixo. Vale para a central, o novo prompt do painel (onde PgUp/PgDn rolam a tela) e o `configure`.
+
 ## v1.1.1 (2026-12-06)
 
 ### Mudanças

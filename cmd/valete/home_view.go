@@ -185,7 +185,7 @@ func (m homeModel) renderPromptModal(title, subtitle string, innerW int) string 
 		titleSt.Render(title),
 		subSt.Render(subtitle),
 		"",
-		inSt.Width(innerW).Render(strings.Join(textedit.Box(m.input, innerW, m.promptRows()), "\n")),
+		inputBox(m.input, innerW, m.promptRows(), inSt),
 	}, "\n")
 }
 
@@ -229,8 +229,8 @@ func (m homeModel) footerHints() []string {
 		}
 	case hubScreenGoalInput, hubScreenContextAdd, hubScreenContextAI:
 		return []string{
-			"Enter confirmar • Ctrl+Shift+V colar • Alt+⌫ apagar palavra • Ctrl+U apagar linha • Esc cancelar",
-			"Enter confirmar • Alt+⌫ apagar palavra • Esc cancelar",
+			"Enter confirmar • ←/→ ↑/↓ Home/End mover • Alt+←/→ palavra • Ctrl+Shift+V colar • Alt+⌫ apagar palavra • Esc cancelar",
+			"Enter confirmar • ←/→ Home/End mover • Alt+⌫ apagar palavra • Esc cancelar",
 			"Enter confirmar • Esc cancelar",
 		}
 	default:
@@ -279,4 +279,17 @@ func (m homeModel) promptRows() int {
 		return 8
 	}
 	return min(20, max(3, m.height-12))
+}
+
+// inputBox desenha um campo de texto com o cursor em vídeo reverso, cada
+// linha com a largura toda e o fundo do estilo.
+func inputBox(f textedit.Field, width, rows int, st lipgloss.Style) string {
+	cur := st.Reverse(true)
+	lines := f.Box(width, rows, st.Render, cur.Render)
+	for i, l := range lines {
+		if pad := width - lipgloss.Width(l); pad > 0 {
+			lines[i] = l + st.Render(strings.Repeat(" ", pad))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
