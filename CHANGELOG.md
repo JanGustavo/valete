@@ -2,6 +2,12 @@
 
 ## Não lançado
 
+## v1.4.0 (2026-12-06)
+
+### Novidades
+- **Scroll independente nos cards DEV e QA com pensamento visível**: os adapters (`agy`, `opencode` e `claude`) passam a emitir eventos `EventThinking` para o raciocínio do modelo, mantidos no histórico interno do card (até 2000 linhas) sem vazar para `brief.md`. Agora é possível rolar o conteúdo de cada card em qualquer estado (`IDLE`, `RUNNING`, `WAITING`, `COMPLETED`, `FAILED`) com `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End`, `[`/`]` ou roda do mouse, alternando entre cards com `←`/`→` e vendo o indicador de posição na linha de detalhes.
+- **Concessão interativa de permissões na TUI**: bloqueios de permissão no modo headless (`agy`, `opencode` e `claude`) deixam de abortar a tarefa imediatamente; o orchestrator preserva a sessão e exibe a barra `PERMISSÃO SOLICITADA` com botões clicáveis pelo mouse e atalhos de teclado (`1 · Permitir nesta tarefa` / `Permitir tudo nesta tarefa`, `2 · Permitir sempre`, `3 · Recusar` / `Esc`), retomando a mesma sessão sem queimar tentativa e persistindo regras em `.valete/config.json` quando escolhido `Permitir sempre`.
+
 ## v1.3.0 (2026-12-06)
 
 ### Novidades e correções
