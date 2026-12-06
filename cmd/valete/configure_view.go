@@ -126,6 +126,12 @@ func (m configureModel) renderStepBody(innerW int) string {
 		if isQA {
 			role = "QA (♠)"
 		}
+		if m.loadingCatalog {
+			return strings.Join([]string{
+				titleSt.Render("Modelo para " + role),
+				hintSt.Render("Carregando catálogo de modelos..."),
+			}, "\n")
+		}
 		isOC := m.modelAgent(isQA) == "opencode"
 		if !m.hasModelCatalog(isQA) {
 			hint := "Catálogo de modelos indisponível; digite o ID manualmente (ex.: gemini-4-hydrogen-low)."

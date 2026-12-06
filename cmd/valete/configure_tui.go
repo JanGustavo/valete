@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -46,7 +47,15 @@ type configureResult struct {
 	Confirmed   bool
 }
 
+type configureCatalogLoader func(context.Context) ([]agy.ModelInfo, []opencode.ModelInfo)
+
+type configureCatalogLoadedMsg struct {
+	agy      []agy.ModelInfo
+	opencode []opencode.ModelInfo
+}
+
 type configureModel struct {
+	ctx             context.Context
 	step            cfgStep
 	actionMode      cfgActionMode
 	editingExisting bool
@@ -54,6 +63,8 @@ type configureModel struct {
 	targetPath      string
 	models          []agy.ModelInfo
 	opencodeModels  []opencode.ModelInfo
+	catalogLoader   configureCatalogLoader
+	loadingCatalog  bool
 	width           int
 	height          int
 	profileName     string
@@ -116,13 +127,36 @@ func suggestNextProfileName(existing config.Config) string {
 	}
 }
 
-func (m configureModel) Init() tea.Cmd { return nil }
+func (m configureModel) Init() tea.Cmd {
+	if m.catalogLoader == nil || !m.loadingCatalog {
+		return nil
+	}
+	loader := m.catalogLoader
+	parentCtx := m.ctx
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	return func() tea.Msg {
+		qCtx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
+		defer cancel()
+		agyModels, ocModels := loader(qCtx)
+		return configureCatalogLoadedMsg{agy: agyModels, opencode: ocModels}
+	}
+}
 
 func (m configureModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		return m, nil
+	case configureCatalogLoadedMsg:
+		m.loadingCatalog = false
+		m.models = msg.agy
+		m.opencodeModels = msg.opencode
+		if m.step == stepDevModel || m.step == stepQAModel {
+			m.cursor = 0
+		}
 		return m, nil
 	case tea.KeyMsg:
 		m.errMsg = ""
@@ -250,6 +284,9 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		})
 	case stepDevModel, stepQAModel:
+		if m.loadingCatalog {
+			return m, nil
+		}
 		isQA := m.step == stepQAModel
 		items := m.modelOptions(isQA)
 		if !m.hasModelCatalog(isQA) {
@@ -525,7 +562,19 @@ func trimLastRune(s string) string {
 }
 
 func runConfigureWizard(ctx context.Context, targetPath string, existing config.Config, models []agy.ModelInfo, ocModels ...[]opencode.ModelInfo) (configureResult, error) {
-	p := tea.NewProgram(newConfigureModel(targetPath, existing, models, ocModels...), tea.WithContext(ctx), tea.WithAltScreen())
+	return runConfigureProgram(ctx, newConfigureModel(targetPath, existing, models, ocModels...))
+}
+
+func runConfigureWizardAsync(ctx context.Context, targetPath string, existing config.Config, loader configureCatalogLoader) (configureResult, error) {
+	m := newConfigureModel(targetPath, existing, nil)
+	m.ctx = ctx
+	m.catalogLoader = loader
+	m.loadingCatalog = loader != nil
+	return runConfigureProgram(ctx, m)
+}
+
+func runConfigureProgram(ctx context.Context, initial configureModel) (configureResult, error) {
+	p := tea.NewProgram(initial, tea.WithContext(ctx), tea.WithAltScreen())
 	final, err := p.Run()
 	if err != nil {
 		return configureResult{}, fmt.Errorf("configure: executar assistente: %w", err)

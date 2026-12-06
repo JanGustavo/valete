@@ -131,10 +131,10 @@ func runHomeHub(cmd *cobra.Command, dir string, deps cliDeps) error {
 			sub.SetArgs([]string{"resume", hm.chosen.taskID, "--tui"})
 			return sub.ExecuteContext(ctx)
 		case hubActionConfigure:
-			sub := newConfigureCmd(dir, deps)
-			sub.SetOut(cmd.OutOrStdout())
-			sub.SetErr(cmd.ErrOrStderr())
-			_ = sub.ExecuteContext(ctx)
+			cfg, _, err := config.Load("", dir)
+			if err == nil {
+				_ = runInteractiveConfigure(cmd, dir, config.DefaultPath(dir), cfg, deps, false, false)
+			}
 		case hubActionGuide:
 			_ = guide.RunPager(ctx, guide.Raw())
 		case hubActionEditFile:

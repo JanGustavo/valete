@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -120,42 +120,8 @@ func runConfigure(cmd *cobra.Command, dir string, opts configureOptions, deps cl
 		cmd.Flags().Changed("qa-effort") ||
 		cmd.Flags().Changed("quota-warn-pct")
 
-	out := cmd.OutOrStdout()
 	if !hasFlags {
-		if !isTerminalWriter(out) {
-			return withExitCode(exitUsage, fmt.Errorf("configure: modo interativo exige TTY; passe flags (ex.: --profile economico --dev agy --dev-model ...)"))
-		}
-		var (
-			models   []agy.ModelInfo
-			ocModels []opencode.ModelInfo
-			wg       sync.WaitGroup
-		)
-		qCtx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
-		if deps.newInspector != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				models, _ = deps.newInspector(workDir).ListModels(qCtx)
-			}()
-		}
-		if deps.newOpenCodeInspector != nil {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				ocModels, _ = deps.newOpenCodeInspector(workDir).ListModels(qCtx)
-			}()
-		}
-		wg.Wait()
-		cancel()
-		res, err := runConfigureWizard(cmd.Context(), targetPath, cfg, models, ocModels)
-		if err != nil {
-			return err
-		}
-		if !res.Confirmed {
-			fmt.Fprintln(out, "configuração cancelada")
-			return nil
-		}
-		return saveConfiguredResult(cmd, targetPath, cfg, res, opts.asJSON)
+		return runInteractiveConfigure(cmd, workDir, targetPath, cfg, deps, opts.asJSON, true)
 	}
 
 	devRole, qaRole, err := buildRolesFromFlags(cmd, opts, cfg)
@@ -260,7 +226,63 @@ func buildRolesFromFlags(cmd *cobra.Command, opts configureOptions, cfg config.C
 	return baseDev, baseQA, nil
 }
 
+func loadConfigureCatalog(ctx context.Context, workDir string, deps cliDeps) ([]agy.ModelInfo, []opencode.ModelInfo) {
+	var (
+		models   []agy.ModelInfo
+		ocModels []opencode.ModelInfo
+		wg       sync.WaitGroup
+	)
+	if deps.newInspector != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			models, _ = deps.newInspector(workDir).ListModels(ctx)
+		}()
+	}
+	if deps.newOpenCodeInspector != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ocModels, _ = deps.newOpenCodeInspector(workDir).ListModels(ctx)
+		}()
+	}
+	wg.Wait()
+	return models, ocModels
+}
+
+func runInteractiveConfigure(cmd *cobra.Command, workDir, targetPath string, cfg config.Config, deps cliDeps, asJSON, printOutput bool) error {
+	out := cmd.OutOrStdout()
+	if !isTerminalWriter(out) {
+		return withExitCode(exitUsage, fmt.Errorf("configure: modo interativo exige TTY; passe flags (ex.: --profile economico --dev agy --dev-model ...)"))
+	}
+	var loader configureCatalogLoader
+	if deps.newInspector != nil || deps.newOpenCodeInspector != nil {
+		loader = func(qCtx context.Context) ([]agy.ModelInfo, []opencode.ModelInfo) {
+			return loadConfigureCatalog(qCtx, workDir, deps)
+		}
+	}
+	res, err := runConfigureWizardAsync(cmd.Context(), targetPath, cfg, loader)
+	if err != nil {
+		return err
+	}
+	if !res.Confirmed {
+		if printOutput {
+			fmt.Fprintln(out, "configuração cancelada")
+		}
+		return nil
+	}
+	dest := out
+	if !printOutput {
+		dest = io.Discard
+	}
+	return saveConfiguredResultTo(dest, targetPath, cfg, res, asJSON)
+}
+
 func saveConfiguredResult(cmd *cobra.Command, targetPath string, cfg config.Config, res configureResult, asJSON bool) error {
+	return saveConfiguredResultTo(cmd.OutOrStdout(), targetPath, cfg, res, asJSON)
+}
+
+func saveConfiguredResultTo(out io.Writer, targetPath string, cfg config.Config, res configureResult, asJSON bool) error {
 	if res.SwitchOnly {
 		if err := cfg.UsePreset(res.ProfileName); err != nil {
 			return withExitCode(exitUsage, err)
@@ -277,7 +299,6 @@ func saveConfiguredResult(cmd *cobra.Command, targetPath string, cfg config.Conf
 		return withExitCode(exitUsage, err)
 	}
 
-	out := cmd.OutOrStdout()
 	if asJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")

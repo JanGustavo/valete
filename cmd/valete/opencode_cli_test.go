@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/agent/opencode"
 	"github.com/jangustavo/valete/internal/config"
 )
@@ -203,5 +204,60 @@ func TestConfigureWizardOpenCode(t *testing.T) {
 	res := m.result()
 	if res.Dev.Agent != "opencode" || res.Dev.Model != "opencode/deepseek-v4.1-flash-free" || res.Dev.Effort != "high" || res.QA.Agent != "opencode" || res.QA.Model != "" {
 		t.Fatalf("resultado inesperado: %+v", res)
+	}
+}
+
+func TestConfigureWizardAsyncCatalogLoad(t *testing.T) {
+	m := newConfigureModel("/tmp/.valete/config.json", config.Config{}, nil)
+	m.ctx = context.Background()
+	m.loadingCatalog = true
+	m.catalogLoader = func(context.Context) ([]agy.ModelInfo, []opencode.ModelInfo) {
+		return nil, []opencode.ModelInfo{
+			{ID: "opencode/deepseek-v4.1-flash-free", Provider: "opencode", Name: "deepseek-v4.1-flash-free"},
+		}
+	}
+
+	cmd := m.Init()
+	if cmd == nil {
+		t.Fatal("Init() deveria retornar comando assíncrono quando catalogLoader está configurado")
+	}
+
+	// Navega até stepDevModel antes do catálogo chegar.
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+	m.step = stepDevAgent
+	m.cursor = 3 // opencode
+	next, _ := m.Update(enter)
+	m = next.(configureModel)
+	if m.step != stepDevModel {
+		t.Fatalf("esperava stepDevModel, obtive %v", m.step)
+	}
+	if view := m.View(); !strings.Contains(view, "Carregando catálogo de modelos...") {
+		t.Fatalf("View() durante carregamento deveria indicar carregamento:\n%s", view)
+	}
+
+	// Enter enquanto carrega é ignorado (não cai no input manual).
+	next, _ = m.Update(enter)
+	m = next.(configureModel)
+	if m.step != stepDevModel {
+		t.Fatalf("Enter durante carregamento não deveria avançar step: %v", m.step)
+	}
+
+	// Entrega a mensagem produzida por Init().
+	msg := cmd()
+	next, _ = m.Update(msg)
+	m = next.(configureModel)
+	if m.loadingCatalog {
+		t.Fatal("loadingCatalog deveria ser false após configureCatalogLoadedMsg")
+	}
+	if view := m.View(); !strings.Contains(view, "opencode/deepseek-v4.1-flash-free") {
+		t.Fatalf("lista de modelos deveria aparecer após carregamento:\n%s", view)
+	}
+
+	// Seleciona índice 1 (deepseek-v4.1-flash-free).
+	m.cursor = 1
+	next, _ = m.Update(enter)
+	m = next.(configureModel)
+	if m.devModel != "opencode/deepseek-v4.1-flash-free" || m.step != stepDevEffort {
+		t.Fatalf("seleção após carregamento falhou: model=%q step=%v", m.devModel, m.step)
 	}
 }
