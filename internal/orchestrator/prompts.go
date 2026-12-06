@@ -18,7 +18,7 @@ func devPrompt(goal string, attempt, maxAttempts int, problems []string, prevErr
 func devPromptWithContext(goal string, attempt, maxAttempts int, problems []string, prevErr, projectCtx string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Tentativa %d/%d da tarefa.\nObjetivo: %s\n", attempt, maxAttempts, goal)
-	b.WriteString("\nComece pelo código. Não explore o ambiente com comandos desnecessários. Se não existir go.mod, crie com `go mod init`.\n")
+	b.WriteString("\n" + devTaskKindGuidance + "\n")
 	if block := formatProjectContextBlock(projectCtx); block != "" {
 		b.WriteString("\n" + block + "\n")
 		b.WriteString("Consulte e respeite essas regras centrais de negócio e contratos antes de alterar o código.\n")
@@ -32,7 +32,7 @@ func devPromptWithContext(goal string, attempt, maxAttempts int, problems []stri
 	if prevErr != "" {
 		fmt.Fprintf(&b, "\nA tentativa anterior falhou com o erro:\n%s\n", prevErr)
 	}
-	b.WriteString("\nImplemente a tarefa, valide localmente com build/testes unitários e de integração quando aplicável, e relate para o QA: o que foi alterado, quais regras/módulos foram afetados e se recomenda continuar ou rever alguma decisão.\n")
+	b.WriteString("\n" + devDeliveryGuidance + "\n")
 	return b.String()
 }
 
@@ -84,7 +84,8 @@ func qaPromptWithContext(task state.Task, projectCtx string, continuedSession bo
 		b.WriteString("Se existir .valete/context.md no workspace, leia-o antes de validar.\n")
 	}
 	fmt.Fprintf(&b,
-		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail. Para ler arquivos (inclusive o brief) prefira a ferramenta de leitura do próprio agente ou cat; não use sed, awk nem pipes. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
+		"Se a tarefa não envolver código (texto, pesquisa, naming, documento), valide a entrega do Dev, registrada no brief, contra cada exigência do objetivo e NÃO rode build nem testes.\n"+
+			"Se envolver código, verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail. Para ler arquivos (inclusive o brief) prefira a ferramenta de leitura do próprio agente ou cat; não use sed, awk nem pipes. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
 			"Avalie conformidade com as regras de negócio, integrações entre módulos e testes (unitários e de integração). Se algo violar a regra de negócio ou quebrar contrato existente, reprove.\n"+
 			"Brief: .valete/tasks/%s/brief.md\n"+
 			"Escreva o veredito em .valete/tasks/%s/report.md seguindo EXATAMENTE este formato:\n"+
@@ -159,3 +160,14 @@ func formatProjectContextBlock(projectCtx string) string {
 	}
 	return "## Contexto central do projeto (.valete/context.md)\n" + trimmed + truncatedNote
 }
+
+// devTaskKindGuidance separa tarefas de código das demais: antes o Dev
+// sempre ouvia "comece pelo código, crie go.mod", até numa tarefa de naming.
+const devTaskKindGuidance = "Se a tarefa for de código: comece pelo código, não explore o ambiente com comandos desnecessários e, num projeto Go sem go.mod, crie com `go mod init`.\n" +
+	"Se não for de código (texto, pesquisa, naming, documento, análise): não altere arquivos do projeto nem rode build/testes; a sua resposta é a entrega."
+
+// devDeliveryGuidance pede a entrega completa na resposta final, que o
+// painel mostra em RESULTADO e o QA lê no brief.
+const devDeliveryGuidance = "Na resposta final, entregue o resultado completo pedido no objetivo (não só um resumo). " +
+	"Em tarefas de código, valide localmente com build/testes quando aplicável e relate para o QA o que foi alterado, quais regras/módulos foram afetados e se recomenda continuar ou rever alguma decisão. " +
+	"Não comente sobre o Valete, permissões ou erros de outros agentes."

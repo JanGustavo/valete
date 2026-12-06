@@ -380,7 +380,8 @@ func lastStateEvent(t *testing.T, events []Event) Event {
 func TestQAPromptAsksToInspectAndTest(t *testing.T) {
 	prompt := qaPrompt(state.Task{ID: "t1", Goal: "implementar X"})
 	for _, want := range []string{
-		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail.",
+		"Se envolver código, verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail.",
+		"valide a entrega do Dev, registrada no brief, contra cada exigência do objetivo e NÃO rode build nem testes",
 		"não use sed, awk nem pipes",
 		"Rode comandos simples, um por vez.",
 		"Se um comando for negado, diga no report qual foi e use status: failed.",
@@ -393,9 +394,14 @@ func TestQAPromptAsksToInspectAndTest(t *testing.T) {
 
 func TestDevPromptGuidance(t *testing.T) {
 	prompt := devPrompt("implementar X", 1, 3, nil, "")
-	want := "Comece pelo código. Não explore o ambiente com comandos desnecessários. Se não existir go.mod, crie com `go mod init`."
-	if !strings.Contains(prompt, want) {
-		t.Fatalf("prompt do Dev sem %q:\n%s", want, prompt)
+	for _, want := range []string{
+		"Se a tarefa for de código: comece pelo código",
+		"Se não for de código (texto, pesquisa, naming, documento, análise): não altere arquivos do projeto nem rode build/testes",
+		"entregue o resultado completo",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt do Dev sem %q:\n%s", want, prompt)
+		}
 	}
 }
 

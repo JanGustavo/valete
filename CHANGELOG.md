@@ -2,6 +2,11 @@
 
 ## Não lançado
 
+### Correções
+- **Tarefas sem código (naming, textos, pesquisa)**: os prompts supunham código Go — o Dev ouvia "comece pelo código, crie go.mod" e o QA rodava `go build`/`go test` (uma tarefa de naming gastou 566k tokens no QA). Agora o Dev entrega o resultado completo na resposta sem mexer em arquivos nem rodar build, e o QA valida a entrega contra cada exigência do objetivo; em tarefas de código nada muda. O Dev também não comenta mais sobre o Valete ou erros de outros agentes.
+- **A entrega aparece no fim**: a caixa final virou "RESULTADO E MUDANÇAS" e abre com a resposta do Dev inteira (Markdown limpo), antes do diff; antes só o fim dela aparecia no mini terminal.
+- **Mudanças só da tarefa**: arquivos que já estavam pendentes no git antes da tarefa (ex.: `dist/`, binários soltos) não aparecem mais, a não ser que a tarefa os altere; a caixa diz quantos foram omitidos.
+
 ## v1.1.2 (2026-12-06)
 
 ### Correções
