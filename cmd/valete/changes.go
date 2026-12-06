@@ -22,7 +22,8 @@ const (
 )
 
 type gitChangesReader struct {
-	workDir string
+	workDir  string
+	baseline changesBaseline // pendências de antes da tarefa, ocultadas
 }
 
 // Mensagens para quando não dá para mostrar diff: não são erros da tarefa,
@@ -50,26 +51,41 @@ func (r gitChangesReader) ReadChanges(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("consultar git status: %w", err)
 	}
 
-	var statusLines []string
-	var untracked []string
-	for _, raw := range strings.Split(strings.ReplaceAll(statusOut, "\r\n", "\n"), "\n") {
-		if len(raw) < 4 {
+	var statusLines, untracked, tracked []string
+	hidden := 0
+	for _, raw := range splitStatus(statusOut) {
+		path := statusPath(raw)
+		if isValeteInternalPath(path) {
 			continue
 		}
-		path := strings.TrimSpace(raw[3:])
-		if isValeteInternalPath(path) {
+		if r.baseline.unchanged(r.workDir, raw) {
+			hidden++
 			continue
 		}
 		statusLines = append(statusLines, raw)
 		if strings.HasPrefix(raw, "?? ") {
-			untracked = append(untracked, strings.Trim(path, `"`))
+			untracked = append(untracked, path)
+		} else {
+			tracked = append(tracked, path)
 		}
 	}
 
-	diffOut, _ := runGit(ctx, r.workDir, "diff", "--no-color", "-U2", "--", ".", ":(exclude).valete")
+	var diffOut string
+	if r.baseline == nil {
+		diffOut, _ = runGit(ctx, r.workDir, "diff", "--no-color", "-U2", "--", ".", ":(exclude).valete")
+	} else if len(tracked) > 0 {
+		diffOut, _ = runGit(ctx, r.workDir, append([]string{"diff", "--no-color", "-U2", "--"}, tracked...)...)
+	}
 
 	var b strings.Builder
+	note := ""
+	if hidden > 0 {
+		note = fmt.Sprintf("\n\n(%d arquivo(s) já pendente(s) antes da tarefa e não alterado(s) foram omitidos)", hidden)
+	}
 	if len(statusLines) == 0 && strings.TrimSpace(diffOut) == "" {
+		if hidden > 0 {
+			return "A tarefa não alterou arquivos do projeto." + note, nil
+		}
 		return "Nenhuma alteração pendente fora de .valete/.", nil
 	}
 	if len(statusLines) > 0 {
@@ -101,7 +117,7 @@ func (r gitChangesReader) ReadChanges(ctx context.Context) (string, error) {
 			previewed++
 		}
 	}
-	return b.String(), nil
+	return b.String() + note, nil
 }
 
 func runGit(ctx context.Context, dir string, args ...string) (string, error) {

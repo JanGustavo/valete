@@ -130,7 +130,7 @@ func (m Model) renderChangesBox(totalW int) string {
 		Background(colorSurface).
 		Bold(true).
 		Width(innerW).
-		Render("✦ MUDANÇAS E RESULTADO")
+		Render("✦ RESULTADO E MUDANÇAS")
 
 	var rawLines []string
 	if m.changes != "" {
@@ -141,16 +141,17 @@ func (m Model) renderChangesBox(totalW int) string {
 		rawLines = []string{"Nenhuma alteração detectada no diretório de trabalho."}
 	}
 
-	wrapped := make([]string, 0, len(rawLines))
+	wrapped := m.resultLines(innerW)
+	changesStart := len(wrapped)
 	for _, line := range rawLines {
 		clean := strings.ReplaceAll(line, "\t", "  ")
 		for _, part := range wrapPlainText(clean, innerW) {
 			wrapped = append(wrapped, styleDiffLine(part, innerW))
-			if len(wrapped) >= maxChangesRenderLines {
+			if len(wrapped)-changesStart >= maxChangesRenderLines {
 				break
 			}
 		}
-		if len(wrapped) >= maxChangesRenderLines {
+		if len(wrapped)-changesStart >= maxChangesRenderLines {
 			break
 		}
 	}

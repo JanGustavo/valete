@@ -149,7 +149,7 @@ func runWithTUI(
 ) error {
 	var changesReader tui.ChangesReader
 	if workDir != "" {
-		changesReader = gitChangesReader{workDir: workDir}
+		changesReader = gitChangesReader{workDir: workDir, baseline: snapshotChanges(ctx, workDir)}
 	}
 
 	res, runErr := tui.Run(ctx, tui.Config{
