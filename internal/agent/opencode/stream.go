@@ -11,6 +11,7 @@ import (
 	"io"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
@@ -43,11 +44,19 @@ func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event
 	}
 
 	turnCtx, cancel := context.WithCancel(ctx)
+	var timedOut atomic.Bool
+	var idleTimer *time.Timer
 	if a.turnTimeout > 0 {
-		turnCtx, cancel = context.WithTimeout(ctx, a.turnTimeout)
+		idleTimer = time.AfterFunc(a.turnTimeout, func() {
+			timedOut.Store(true)
+			cancel()
+		})
 	}
 	stdout, wait, err := a.runner.Start(turnCtx, args, dir, env)
 	if err != nil {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
 		cancel()
 		log.finish(-1, err.Error())
 		log.close()
@@ -57,6 +66,9 @@ func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event
 	ch := make(chan agent.Event)
 	go func() {
 		defer close(ch)
+		if idleTimer != nil {
+			defer idleTimer.Stop()
+		}
 		defer cancel()
 		defer stdout.Close()
 		defer log.close()
@@ -64,6 +76,8 @@ func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event
 			a:         a,
 			ctx:       ctx,
 			turnCtx:   turnCtx,
+			idleTimer: idleTimer,
+			timedOut:  &timedOut,
 			req:       req,
 			ch:        ch,
 			log:       log,
@@ -82,12 +96,14 @@ type deniedAction struct {
 
 // turnStream guarda o estado de leitura de um turno do OpenCode.
 type turnStream struct {
-	a       *Agent
-	ctx     context.Context // ctx do chamador: emissões respeitam só ele
-	turnCtx context.Context // ctx do processo, com o timeout do turno
-	req     agent.Request
-	ch      chan<- agent.Event
-	log     *turnLog
+	a         *Agent
+	ctx       context.Context // ctx do chamador: emissões respeitam só ele
+	turnCtx   context.Context // ctx do processo, cancelado no timeout de inatividade
+	idleTimer *time.Timer
+	timedOut  *atomic.Bool
+	req       agent.Request
+	ch        chan<- agent.Event
+	log       *turnLog
 
 	sessionID  string
 	initSent   bool
@@ -120,6 +136,9 @@ func (s *turnStream) run(stdout io.ReadCloser, wait WaitFunc) {
 	for scanner.Scan() {
 		if s.turnCtx.Err() != nil {
 			break
+		}
+		if s.idleTimer != nil {
+			s.idleTimer.Reset(s.a.turnTimeout)
 		}
 		s.log.line(scanner.Bytes())
 
@@ -280,8 +299,8 @@ func (s *turnStream) collectStderrDenials(stderr string) {
 }
 
 func (s *turnStream) verdict(exitCode int, stderr string, scanErr, waitErr error) agent.Event {
-	if errors.Is(s.turnCtx.Err(), context.DeadlineExceeded) {
-		return agent.Event{Kind: agent.EventError, Err: fmt.Errorf("%w (%s)", ErrTimeout, s.a.turnTimeout)}
+	if (s.timedOut != nil && s.timedOut.Load()) || errors.Is(s.turnCtx.Err(), context.DeadlineExceeded) {
+		return agent.Event{Kind: agent.EventError, Err: fmt.Errorf("%w (%s sem atividade)", ErrTimeout, s.a.turnTimeout)}
 	}
 	if s.streamErr != nil {
 		return agent.Event{Kind: agent.EventError, Err: classifyStreamError(s.req.SessionID, s.streamErr, stderr)}

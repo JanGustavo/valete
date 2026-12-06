@@ -25,11 +25,12 @@ func registerExecCompletions(cmd *cobra.Command, dir string, deps cliDeps) {
 	_ = cmd.RegisterFlagCompletionFunc("profile", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return completePresets(cmd, dir, toComplete)
 	})
-	modelCompleter := func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return completeModels(cmd, dir, deps, toComplete)
-	}
-	_ = cmd.RegisterFlagCompletionFunc("dev-model", modelCompleter)
-	_ = cmd.RegisterFlagCompletionFunc("qa-model", modelCompleter)
+	_ = cmd.RegisterFlagCompletionFunc("dev-model", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completeModelsForRole(cmd, dir, deps, "dev", toComplete)
+	})
+	_ = cmd.RegisterFlagCompletionFunc("qa-model", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completeModelsForRole(cmd, dir, deps, "qa", toComplete)
+	})
 }
 
 func completeAgents(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
@@ -62,6 +63,37 @@ func completePresets(cmd *cobra.Command, dir, toComplete string) ([]string, cobr
 	}
 	sort.Strings(names)
 	return names, cobra.ShellCompDirectiveNoFileComp
+}
+
+func completeModelsForRole(cmd *cobra.Command, dir string, deps cliDeps, roleFlag, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if ag, _ := cmd.Flags().GetString(roleFlag); strings.EqualFold(strings.TrimSpace(ag), "opencode") {
+		return completeOpenCodeModels(cmd, dir, deps, toComplete)
+	}
+	return completeModels(cmd, dir, deps, toComplete)
+}
+
+func completeOpenCodeModels(cmd *cobra.Command, dir string, deps cliDeps, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if deps.newOpenCodeInspector == nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	workDir, _ := cmd.Flags().GetString("workdir")
+	if workDir == "" {
+		workDir = dir
+	}
+	ctx, cancel := context.WithTimeout(cmd.Context(), 2*time.Second)
+	defer cancel()
+
+	models, err := deps.newOpenCodeInspector(workDir).ListModels(ctx)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	var out []string
+	for _, m := range models {
+		if strings.HasPrefix(m.ID, toComplete) {
+			out = append(out, fmt.Sprintf("%s\t%s", m.ID, m.Provider))
+		}
+	}
+	return out, cobra.ShellCompDirectiveNoFileComp
 }
 
 func completeModels(cmd *cobra.Command, dir string, deps cliDeps, toComplete string) ([]string, cobra.ShellCompDirective) {

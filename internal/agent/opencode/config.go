@@ -8,8 +8,9 @@ import (
 )
 
 // DefaultAllowRules são os comandos liberados no modo headless por padrão.
-// Comandos de rede (go get, go mod tidy, go install) ficam fora: para
-// liberá-los use --allow ou .valete/config.json.
+// Inclui toolchain Go, build/test/typecheck locais comuns (Node/TS/Python/Rust)
+// e comandos só de leitura. Comandos de rede (go get, go mod tidy, npm install)
+// e destrutivos (rm, mv, chmod) ficam fora: use --allow ou .valete/config.json.
 func DefaultAllowRules() []string {
 	return append([]string{
 		"go build",
@@ -22,6 +23,37 @@ func DefaultAllowRules() []string {
 		"go env",
 		"go list",
 		"go mod init",
+		"npm run build",
+		"npm run test",
+		"npm run lint",
+		"npm run typecheck",
+		"npm run check",
+		"npm test",
+		"pnpm run build",
+		"pnpm run test",
+		"pnpm run lint",
+		"pnpm run typecheck",
+		"pnpm test",
+		"yarn build",
+		"yarn test",
+		"yarn lint",
+		"yarn typecheck",
+		"bun run build",
+		"bun test",
+		"./node_modules/.bin/tsc",
+		"./node_modules/.bin/vite",
+		"./node_modules/.bin/eslint",
+		"./node_modules/.bin/vitest",
+		"./node_modules/.bin/jest",
+		"tsc",
+		"pytest",
+		"python -m pytest",
+		"python3 -m pytest",
+		"cargo build",
+		"cargo test",
+		"cargo check",
+		"cargo clippy",
+		"make",
 		"mkdir",
 		"pwd",
 		"ls",

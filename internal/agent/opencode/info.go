@@ -30,20 +30,26 @@ type SessionInfo struct {
 }
 
 // Info implementa agent.Agent sem executar o binário (não gasta cota):
-// devolve o modelo configurado (ou o último usado) e o esforço/variant.
+// devolve o modelo configurado, o último usado ou o padrão de opencode.json,
+// junto com o esforço/variant.
 func (a *Agent) Info(ctx context.Context) (agent.Info, error) {
 	if err := ctx.Err(); err != nil {
 		return agent.Info{}, fmt.Errorf("opencode: info: %w", err)
 	}
 
 	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	model := a.model
 	if model == "" {
 		model = a.lastModel
 	}
-	return agent.Info{Model: model, Effort: a.effort}, nil
+	workDir := a.workDir
+	effort := a.effort
+	a.mu.Unlock()
+
+	if model == "" {
+		model = readConfiguredModel(workDir)
+	}
+	return agent.Info{Model: model, Effort: effort}, nil
 }
 
 // ListModels executa `opencode models` e devolve os modelos disponíveis

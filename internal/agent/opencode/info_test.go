@@ -2,9 +2,47 @@ package opencode
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/jangustavo/valete/internal/agent"
 )
+
+func TestInfoReadsDefaultModelFromOpenCodeJSON(t *testing.T) {
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	cfgDir := filepath.Join(xdg, "opencode")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "opencode.json"),
+		[]byte(`{"model":"opencode/deepseek-v4.1-flash-free"}`), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	a := newTestAgent(&fakeRunner{}, func(c *Config) {
+		c.WorkDir = t.TempDir()
+		c.Effort = "high"
+	})
+	info, err := a.Info(context.Background())
+	if err != nil {
+		t.Fatalf("Info: %v", err)
+	}
+	if info.Model != "opencode/deepseek-v4.1-flash-free" || info.Effort != "high" {
+		t.Fatalf("Info deveria ler modelo padrão de opencode.json, obtive %+v", info)
+	}
+
+	// No v2, com effort configurado e model vazio, anexa #high ao modelo padrão.
+	args, _, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+	if err != nil {
+		t.Fatalf("argsAndEnv: %v", err)
+	}
+	if !slices.Contains(args, "opencode/deepseek-v4.1-flash-free#high") {
+		t.Fatalf("esperava modelo padrão com #high em v2, obtive %q", args)
+	}
+}
 
 func TestInfoNoSubprocess(t *testing.T) {
 	r := &fakeRunner{}

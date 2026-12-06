@@ -157,16 +157,28 @@ func TestDoctorOpenCodeChecks(t *testing.T) {
 }
 
 func TestConfigureWizardOpenCode(t *testing.T) {
-	m := newConfigureModel("/tmp/.valete/config.json", config.Config{}, nil)
+	ocModels := []opencode.ModelInfo{
+		{ID: "opencode/deepseek-v4.1-flash-free", Provider: "opencode", Name: "deepseek-v4.1-flash-free"},
+		{ID: "openai/gpt-5.4", Provider: "openai", Name: "gpt-5.4"},
+	}
+	m := newConfigureModel("/tmp/.valete/config.json", config.Config{}, nil, ocModels)
 	m.step = stepDevAgent
 	m.profileName = "free"
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
-	// Seleciona opencode (índice 3: agy, fake, claude, opencode)
+
+	// Seleciona opencode (índice 3: agy, fake, claude, opencode) -> vai para stepDevModel
 	m.cursor = 3
 	next, _ := m.Update(enter)
 	m = next.(configureModel)
-	if m.devAgent != "opencode" || m.step != stepDevEffort {
+	if m.devAgent != "opencode" || m.step != stepDevModel {
 		t.Fatalf("após escolher opencode: agent=%q step=%v", m.devAgent, m.step)
+	}
+	// Índice 0 é (padrão do opencode.json); índice 1 é deepseek-v4.1-flash-free
+	m.cursor = 1
+	next, _ = m.Update(enter)
+	m = next.(configureModel)
+	if m.devModel != "opencode/deepseek-v4.1-flash-free" || m.step != stepDevEffort {
+		t.Fatalf("após escolher modelo opencode: model=%q step=%v", m.devModel, m.step)
 	}
 	// Esforço high (índice 3: "", low, medium, high)
 	m.cursor = 3
@@ -175,15 +187,21 @@ func TestConfigureWizardOpenCode(t *testing.T) {
 	if m.step != stepQAAgent {
 		t.Fatalf("esperava stepQAAgent, obtive %v", m.step)
 	}
-	// QA também opencode
+	// QA também opencode -> escolhe índice 0 (padrão do opencode.json -> "")
 	m.cursor = 3
 	next, _ = m.Update(enter)
 	m = next.(configureModel)
-	if m.qaAgent != "opencode" || m.step != stepQAEffort {
+	if m.qaAgent != "opencode" || m.step != stepQAModel {
 		t.Fatalf("QA opencode inesperado: agent=%q step=%v", m.qaAgent, m.step)
 	}
+	m.cursor = 0
+	next, _ = m.Update(enter)
+	m = next.(configureModel)
+	if m.qaModel != "" || m.step != stepQAEffort {
+		t.Fatalf("QA modelo padrão inesperado: model=%q step=%v", m.qaModel, m.step)
+	}
 	res := m.result()
-	if res.Dev.Agent != "opencode" || res.Dev.Effort != "high" || res.QA.Agent != "opencode" {
+	if res.Dev.Agent != "opencode" || res.Dev.Model != "opencode/deepseek-v4.1-flash-free" || res.Dev.Effort != "high" || res.QA.Agent != "opencode" || res.QA.Model != "" {
 		t.Fatalf("resultado inesperado: %+v", res)
 	}
 }

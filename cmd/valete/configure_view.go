@@ -121,26 +121,36 @@ func (m configureModel) renderStepBody(innerW int) string {
 		return titleSt.Render("Agente para QA (♠)") + "\n\n" +
 			renderChoiceList(agentChoiceLabels, m.cursor, innerW)
 	case stepDevModel, stepQAModel:
+		isQA := m.step == stepQAModel
 		role := "DEV (♥)"
-		if m.step == stepQAModel {
+		if isQA {
 			role = "QA (♠)"
 		}
-		if len(m.models) == 0 {
+		isOC := m.modelAgent(isQA) == "opencode"
+		if !m.hasModelCatalog(isQA) {
+			hint := "Catálogo de modelos indisponível; digite o ID manualmente (ex.: gemini-4-hydrogen-low)."
+			if isOC {
+				hint = "Catálogo do OpenCode indisponível; deixe vazio para o padrão do opencode.json ou digite provider/model."
+			}
 			return strings.Join([]string{
 				titleSt.Render("Modelo para " + role),
-				hintSt.Render("Catálogo de modelos indisponível; digite o ID manualmente (ex.: gemini-4-hydrogen-low)."),
+				hintSt.Render(hint),
 				"",
 				inputBox(textedit.Field{Text: m.textInput, After: m.textAfter}, innerW, 2, valSt),
 			}, "\n")
 		}
-		items := m.modelOptions(m.step == stepQAModel)
+		items := m.modelOptions(isQA)
 		labels := make([]string, len(items))
 		for i, it := range items {
 			labels[i] = it.label
 		}
+		filterHint := "Digite para filtrar (ex.: low, high, opus, neon): "
+		if isOC {
+			filterHint = "Digite para filtrar (ex.: deepseek, free, gpt, ollama): "
+		}
 		return strings.Join([]string{
 			titleSt.Render("Modelo para " + role),
-			hintSt.Render("Digite para filtrar (ex.: low, high, opus, neon): ") + valSt.Render(m.filter),
+			hintSt.Render(filterHint) + valSt.Render(m.filter),
 			"",
 			renderScrollableChoiceList(labels, m.cursor, innerW, 10),
 		}, "\n")
@@ -236,7 +246,7 @@ var agentChoiceLabels = []string{
 	"agy — Antigravity CLI (modelos reais)",
 	"fake — Simulado local (sem cota)",
 	"claude — Claude Code CLI (modelo padrão; ajuste com --dev-model/--qa-model)",
-	"opencode — OpenCode CLI v1/v2 (modelo padrão; ajuste com --dev-model/--qa-model)",
+	"opencode — OpenCode CLI v1/v2 (modelos via opencode models)",
 }
 
 func formatConfigureEffort(model, effort string) string {

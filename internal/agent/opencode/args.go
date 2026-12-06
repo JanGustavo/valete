@@ -134,6 +134,10 @@ func (a *Agent) argsAndEnv(req agent.Request, major int) ([]string, []string, er
 
 	model, effort := a.resolveModelAndEffort(req)
 	if major >= 2 {
+		if model == "" && effort != "" {
+			// No v2 o variant só pode ser enviado junto de --model provider/model#variant.
+			model = readConfiguredModel(a.directory(req))
+		}
 		if model != "" {
 			if effort != "" && !strings.Contains(model, "#") {
 				model = model + "#" + effort

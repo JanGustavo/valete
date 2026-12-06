@@ -267,6 +267,23 @@ func TestLastErrorReplacesPrevious(t *testing.T) {
 	}
 }
 
+func TestNewAttemptClearsPreviousError(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventError, Role: "dev", Err: errors.New("timeout tentativa 1"),
+	}})
+	if m.lastError == "" || m.cards[0].lastError == "" {
+		t.Fatal("esperava erro registrado antes da tentativa 2")
+	}
+
+	m, _ = update(t, m, eventMsg{ev: orchestrator.Event{
+		Kind: orchestrator.EventAttempt, Attempt: 2,
+	}})
+	if m.lastError != "" || m.cards[0].lastError != "" {
+		t.Fatalf("tentativa 2 deveria limpar erro anterior: model=%q dev=%q", m.lastError, m.cards[0].lastError)
+	}
+}
+
 func TestFailureErrorCarriesCause(t *testing.T) {
 	m := newTestModel()
 	if err := m.failureError(); err != nil {

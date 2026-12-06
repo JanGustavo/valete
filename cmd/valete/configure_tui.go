@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/agent/opencode"
 	"github.com/jangustavo/valete/internal/config"
 	"github.com/jangustavo/valete/internal/textedit"
 )
@@ -52,6 +53,7 @@ type configureModel struct {
 	existing        config.Config
 	targetPath      string
 	models          []agy.ModelInfo
+	opencodeModels  []opencode.ModelInfo
 	width           int
 	height          int
 	profileName     string
@@ -73,25 +75,30 @@ type configureModel struct {
 	errMsg    string
 }
 
-func newConfigureModel(targetPath string, existing config.Config, models []agy.ModelInfo) configureModel {
+func newConfigureModel(targetPath string, existing config.Config, models []agy.ModelInfo, ocModels ...[]opencode.ModelInfo) configureModel {
 	suggested := suggestNextProfileName(existing)
 	initialStep := stepProfileName
 	if len(existing.Presets) > 0 {
 		initialStep = stepProfileAction
 	}
+	var oc []opencode.ModelInfo
+	if len(ocModels) > 0 {
+		oc = ocModels[0]
+	}
 	return configureModel{
-		step:        initialStep,
-		actionMode:  modeCreate,
-		existing:    existing,
-		targetPath:  targetPath,
-		models:      models,
-		width:       92,
-		height:      26,
-		textInput:   suggested,
-		devAgent:    "agy",
-		qaAgent:     "agy",
-		activate:    true,
-		profileName: suggested,
+		step:           initialStep,
+		actionMode:     modeCreate,
+		existing:       existing,
+		targetPath:     targetPath,
+		models:         models,
+		opencodeModels: oc,
+		width:          92,
+		height:         26,
+		textInput:      suggested,
+		devAgent:       "agy",
+		qaAgent:        "agy",
+		activate:       true,
+		profileName:    suggested,
 	}
 }
 
@@ -214,10 +221,10 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.handleListChoice(key, len(opts), func(idx int) {
 			if m.step == stepDevAgent {
 				m.devAgent = opts[idx]
-				if m.devAgent == "agy" {
+				if m.devAgent == "agy" || m.devAgent == "opencode" {
 					m.step = stepDevModel
-					m.filter, m.textInput, m.cursor = "", m.devModel, 0
-				} else if m.devAgent == "claude" || m.devAgent == "opencode" {
+					m.filter, m.textInput, m.textAfter, m.cursor = "", m.devModel, 0, 0
+				} else if m.devAgent == "claude" {
 					// Usa o modelo padrão do CLI (ajustável via --dev-model) e pergunta o esforço.
 					m.devModel = ""
 					m.step = stepDevEffort
@@ -229,10 +236,10 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 			} else {
 				m.qaAgent = opts[idx]
-				if m.qaAgent == "agy" {
+				if m.qaAgent == "agy" || m.qaAgent == "opencode" {
 					m.step = stepQAModel
-					m.filter, m.textInput, m.cursor = "", "", 0
-				} else if m.qaAgent == "claude" || m.qaAgent == "opencode" {
+					m.filter, m.textInput, m.textAfter, m.cursor = "", m.qaModel, 0, 0
+				} else if m.qaAgent == "claude" {
 					m.qaModel = ""
 					m.step = stepQAEffort
 					m.cursor = 0
@@ -243,12 +250,13 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		})
 	case stepDevModel, stepQAModel:
-		items := m.modelOptions(m.step == stepQAModel)
-		if len(m.models) == 0 {
+		isQA := m.step == stepQAModel
+		items := m.modelOptions(isQA)
+		if !m.hasModelCatalog(isQA) {
 			switch key {
 			case "enter":
 				val := strings.TrimSpace(m.textInput)
-				if val == "" {
+				if val == "" && m.modelAgent(isQA) == "agy" {
 					m.errMsg = "informe o ID do modelo (ex.: gemini-4-hydrogen-low)"
 					return m, nil
 				}
@@ -327,9 +335,12 @@ func (m *configureModel) handleListChoice(key string, total int, onSelect func(i
 }
 
 func (m *configureModel) applyModelChoice(id string) {
+	if id == "__default__" {
+		id = ""
+	}
 	if m.step == stepDevModel {
 		m.devModel = id
-		if agy.ModelEffort(m.devModel) != "" {
+		if m.devAgent == "agy" && agy.ModelEffort(m.devModel) != "" {
 			m.devEffort = ""
 			m.step = stepQAAgent
 		} else {
@@ -343,7 +354,7 @@ func (m *configureModel) applyModelChoice(id string) {
 	} else {
 		m.qaModel = id
 	}
-	if agy.ModelEffort(m.qaModel) != "" {
+	if m.qaAgent == "agy" && agy.ModelEffort(m.qaModel) != "" {
 		m.qaEffort = ""
 		m.advanceToActivateOrConfirm()
 	} else {
@@ -398,7 +409,7 @@ func (m *configureModel) prevStep() {
 		m.step = stepDevAgent
 	case stepDevEffort:
 		m.step = stepDevModel
-		if m.devAgent == "claude" || m.devAgent == "opencode" {
+		if m.devAgent == "claude" {
 			m.step = stepDevAgent
 		}
 	case stepQAAgent:
@@ -407,7 +418,7 @@ func (m *configureModel) prevStep() {
 		m.step = stepQAAgent
 	case stepQAEffort:
 		m.step = stepQAModel
-		if m.qaAgent == "claude" || m.qaAgent == "opencode" {
+		if m.qaAgent == "claude" {
 			m.step = stepQAAgent
 		}
 	case stepActivate:
@@ -426,10 +437,47 @@ type modelChoice struct {
 	label string
 }
 
+func (m configureModel) modelAgent(isQA bool) string {
+	if isQA {
+		return m.qaAgent
+	}
+	return m.devAgent
+}
+
+func (m configureModel) hasModelCatalog(isQA bool) bool {
+	if m.modelAgent(isQA) == "opencode" {
+		return len(m.opencodeModels) > 0
+	}
+	return len(m.models) > 0
+}
+
 func (m configureModel) modelOptions(includeSameAsDev bool) []modelChoice {
 	q := strings.ToLower(strings.TrimSpace(m.filter))
 	var out []modelChoice
-	if includeSameAsDev && m.devModel != "" && (q == "" || strings.Contains("mesmo", q)) {
+	if m.modelAgent(includeSameAsDev) == "opencode" {
+		if q == "" || strings.Contains("padrao padrão default opencode", q) {
+			out = append(out, modelChoice{
+				id:    "__default__",
+				label: "(padrão do opencode.json)",
+			})
+		}
+		if includeSameAsDev && m.devAgent == "opencode" && m.devModel != "" && (q == "" || strings.Contains("mesmo", q)) {
+			out = append(out, modelChoice{
+				id:    "__same__",
+				label: fmt.Sprintf("Usar o mesmo do Dev (%s)", m.devModel),
+			})
+		}
+		for _, item := range m.opencodeModels {
+			text := strings.ToLower(item.ID + " " + item.Provider + " " + item.Name)
+			if q != "" && !strings.Contains(text, q) {
+				continue
+			}
+			out = append(out, modelChoice{id: item.ID, label: item.ID})
+		}
+		return out
+	}
+
+	if includeSameAsDev && m.devAgent == "agy" && m.devModel != "" && (q == "" || strings.Contains("mesmo", q)) {
 		out = append(out, modelChoice{
 			id:    "__same__",
 			label: fmt.Sprintf("Usar o mesmo do Dev (%s)", m.devModel),
@@ -476,8 +524,8 @@ func trimLastRune(s string) string {
 	return string(r[:len(r)-1])
 }
 
-func runConfigureWizard(ctx context.Context, targetPath string, existing config.Config, models []agy.ModelInfo) (configureResult, error) {
-	p := tea.NewProgram(newConfigureModel(targetPath, existing, models), tea.WithContext(ctx), tea.WithAltScreen())
+func runConfigureWizard(ctx context.Context, targetPath string, existing config.Config, models []agy.ModelInfo, ocModels ...[]opencode.ModelInfo) (configureResult, error) {
+	p := tea.NewProgram(newConfigureModel(targetPath, existing, models, ocModels...), tea.WithContext(ctx), tea.WithAltScreen())
 	final, err := p.Run()
 	if err != nil {
 		return configureResult{}, fmt.Errorf("configure: executar assistente: %w", err)

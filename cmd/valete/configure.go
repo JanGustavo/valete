@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/agent/opencode"
 	"github.com/jangustavo/valete/internal/config"
 )
 
@@ -83,11 +85,12 @@ ser alternados a qualquer momento com "valete profile use <nome>".`,
 	_ = cmd.RegisterFlagCompletionFunc("profile", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return completePresets(cmd, dir, toComplete)
 	})
-	modelCompleter := func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		return completeModels(cmd, dir, deps, toComplete)
-	}
-	_ = cmd.RegisterFlagCompletionFunc("dev-model", modelCompleter)
-	_ = cmd.RegisterFlagCompletionFunc("qa-model", modelCompleter)
+	_ = cmd.RegisterFlagCompletionFunc("dev-model", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completeModelsForRole(cmd, dir, deps, "dev", toComplete)
+	})
+	_ = cmd.RegisterFlagCompletionFunc("qa-model", func(cmd *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		return completeModelsForRole(cmd, dir, deps, "qa", toComplete)
+	})
 	return cmd
 }
 
@@ -122,13 +125,29 @@ func runConfigure(cmd *cobra.Command, dir string, opts configureOptions, deps cl
 		if !isTerminalWriter(out) {
 			return withExitCode(exitUsage, fmt.Errorf("configure: modo interativo exige TTY; passe flags (ex.: --profile economico --dev agy --dev-model ...)"))
 		}
-		var models []agy.ModelInfo
+		var (
+			models   []agy.ModelInfo
+			ocModels []opencode.ModelInfo
+			wg       sync.WaitGroup
+		)
+		qCtx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
 		if deps.newInspector != nil {
-			qCtx, cancel := context.WithTimeout(cmd.Context(), 3*time.Second)
-			models, _ = deps.newInspector(workDir).ListModels(qCtx)
-			cancel()
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				models, _ = deps.newInspector(workDir).ListModels(qCtx)
+			}()
 		}
-		res, err := runConfigureWizard(cmd.Context(), targetPath, cfg, models)
+		if deps.newOpenCodeInspector != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ocModels, _ = deps.newOpenCodeInspector(workDir).ListModels(qCtx)
+			}()
+		}
+		wg.Wait()
+		cancel()
+		res, err := runConfigureWizard(cmd.Context(), targetPath, cfg, models, ocModels)
 		if err != nil {
 			return err
 		}

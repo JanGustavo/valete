@@ -495,9 +495,11 @@ func (m *Model) apply(ev orchestrator.Event) {
 		}
 	case orchestrator.EventAttempt:
 		m.attempt = ev.Attempt
+		m.lastError = ""
 		for _, c := range m.cards {
 			c.attempts = ev.Attempt
 			c.lastOutput = ""
+			c.lastError = ""
 			c.note(fmt.Sprintf("tentativa %d", ev.Attempt))
 			c.logMark(fmt.Sprintf("── tentativa %d ──", ev.Attempt))
 		}

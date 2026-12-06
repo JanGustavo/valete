@@ -193,4 +193,33 @@ func TestStreamBinaryNotFoundAndTimeout(t *testing.T) {
 			t.Fatalf("esperava ErrTimeout, obtive %+v", last)
 		}
 	})
+
+	t.Run("idle timeout renova enquanto chegam eventos", func(t *testing.T) {
+		pr, pw := io.Pipe()
+		go func() {
+			defer pw.Close()
+			lines := []string{
+				`{"type":"step_start","timestamp":1000,"sessionID":"ses_alive"}`,
+				`{"type":"tool_use","timestamp":1020,"sessionID":"ses_alive","part":{"partID":"p1","tool":"shell","state":{"status":"completed","input":{"command":"npm run build"}}}}`,
+				`{"type":"text","timestamp":1040,"sessionID":"ses_alive","part":{"id":"t1","messageID":"m1","text":"ok"}}`,
+				`{"type":"step_finish","timestamp":1060,"sessionID":"ses_alive","part":{"reason":"stop","tokens":{"input":10,"output":2,"reasoning":0,"cache":{"read":0,"write":0}}}}`,
+			}
+			for _, line := range lines {
+				time.Sleep(20 * time.Millisecond)
+				_, _ = pw.Write([]byte(line + "\n"))
+			}
+		}()
+		r := &fakeRunner{stdoutFn: func([]string) io.ReadCloser { return pr }}
+		// Total ~80ms > TurnTimeout de 55ms, mas cada intervalo é 20ms < 55ms.
+		a := newTestAgent(r, func(c *Config) { c.TurnTimeout = 55 * time.Millisecond })
+		ch, err := a.Send(context.Background(), agent.Request{Prompt: "ativo"})
+		if err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+		events := collectEvents(t, ch)
+		last := events[len(events)-1]
+		if last.Kind != agent.EventResult || last.Text != "ok" {
+			t.Fatalf("turno ativo não deveria expirar: %+v", last)
+		}
+	})
 }
