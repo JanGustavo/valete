@@ -103,8 +103,13 @@ func trimZero(s string) string {
 // linha com texto, sem marcação Markdown (#, >, -, *, **). Objetivos longos
 // em Markdown viravam "# TÍTULO ## SEÇÃO Você…" ao serem achatados.
 func goalTitle(goal string) string {
-	for _, line := range strings.Split(strings.ReplaceAll(goal, "\r\n", "\n"), "\n") {
+	goal = strings.ReplaceAll(strings.ReplaceAll(goal, "\r\n", "\n"), "\r", "\n")
+	for _, line := range strings.Split(goal, "\n") {
 		t := strings.TrimSpace(line)
+		// Objetivo colado antes sem quebras: "# TÍTULO ## SEÇÃO ..." fica só o título.
+		if i := strings.Index(t, " ##"); i > 0 {
+			t = t[:i]
+		}
 		t = strings.TrimLeft(t, "#>*-+ \t")
 		t = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(t, "**", ""), "__", ""))
 		if t != "" {

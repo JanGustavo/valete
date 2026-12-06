@@ -3,6 +3,9 @@
 ## Não lançado
 
 ### Mudanças
+- **Campos de texto como no terminal**: colar com Ctrl+Shift+V um prompt grande (com várias linhas) mantém a tela no lugar — a caixa tem altura fixa, mostra o fim do texto e quantas linhas/caracteres ficaram acima; as quebras `\r` que o XFCE cola viram quebras de linha de verdade (antes embaralhavam a tela e o objetivo virava uma linha só). Alt+Backspace e Ctrl+W apagam a palavra anterior; Ctrl+U apaga a linha. Vale para a central, o painel (novo prompt) e o `configure`.
+- **Selecionar com o mouse copia**: o painel não captura mais o mouse, então selecionar texto funciona como no terminal normal (copia para a seleção do sistema); a roda continua rolando pelo próprio terminal.
+- **Mini terminal sem Markdown cru**: `**negrito**`, `` `código` ``, títulos `##` e listas `-` aparecem limpos (títulos e linhas em negrito destacados) em vez de asteriscos.
 - **Tempo por agente**: o `tempo:` de cada carta conta só os turnos do próprio agente (o cronômetro do Dev para enquanto o QA trabalha e vice-versa); o tempo total da tarefa fica no cabeçalho (`total 03:10`).
 
 ## v1.1.0 (2026-12-06)
@@ -15,6 +18,7 @@ Ver os agentes trabalhando: telemetria ao vivo, mini terminal em cada carta e av
 - **Contrato do agente**: novo evento opcional `EventTool` (descrição de uma ação em uma linha), emitido pelos adapters `claude` (ferramentas do Claude Code) e `agy` (steps de ferramenta, ex.: `run_command`); as três regras do contrato não mudam.
 
 ### Correções
+- **Notificações em excesso**: os testes do `cmd/valete` abriam notificações reais (uma por tarefa falsa concluída), e um agente rodando `go test ./...` no repositório enchia a tela. Os testes agora desligam as notificações no pacote inteiro, e cada tarefa avisa no máximo uma vez.
 - **Painel mostra o turno ao vivo**: cada carta tem o próprio estado (quem trabalha fica `RUNNING`, o outro `WAITING`; antes as duas copiavam o estado da tarefa) e o título diz quem está trabalhando (`DEV ♥ trabalhando`). Durante o turno a carta mostra o progresso (`pensando · ~19.4k`), inclusive o raciocínio do Claude antes da primeira resposta, que antes deixava `tokens: 0` por minutos.
 - **Modelo e cota atualizados após cada turno**: o orquestrador emite `EventInfo` com o `Info()` do agente depois do turno; antes o painel lia só no início, quando o `claude` ainda não sabia o modelo nem a cota (`modelo: —`, `cota: —`).
 - **Sem buracos transparentes**: espaços de preenchimento do lipgloss e resets do destaque de sintaxe deixavam células sem fundo, que vazavam o conteúdo antigo do terminal (ou o fundo, em terminais com transparência). `theme.Fill` repinta cada caixa com o próprio fundo e a tela com o fundo do painel; os testes verificam cada tela em todos os tamanhos.

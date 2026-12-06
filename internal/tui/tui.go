@@ -15,6 +15,7 @@ import (
 	"github.com/jangustavo/valete/internal/clipboard"
 	"github.com/jangustavo/valete/internal/orchestrator"
 	"github.com/jangustavo/valete/internal/state"
+	"github.com/jangustavo/valete/internal/textedit"
 )
 
 const (
@@ -354,9 +355,6 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "pgdown":
 		m.scrollBy(m.viewportStep())
 		return m, nil
-	case "backspace":
-		m.inputText = trimLastRune(m.inputText)
-		return m, nil
 	case "enter":
 		goal := strings.TrimSpace(m.inputText)
 		if goal == "" {
@@ -367,11 +365,7 @@ func (m Model) handlePromptKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.inputActive = false
 		return m, m.startTaskCmd(goal)
 	default:
-		if msg.Type == tea.KeySpace {
-			m.inputText += " "
-		} else if len(msg.Runes) > 0 && msg.Type == tea.KeyRunes {
-			m.inputText += string(msg.Runes)
-		}
+		m.inputText, _ = textedit.Apply(m.inputText, msg, true)
 		return m, nil
 	}
 }
@@ -394,7 +388,6 @@ func Run(ctx context.Context, cfg Config) (Result, error) {
 		NewModel(cfg),
 		tea.WithContext(ctx),
 		tea.WithAltScreen(),
-		tea.WithMouseCellMotion(),
 	)
 	final, err := program.Run()
 	if err != nil {

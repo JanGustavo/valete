@@ -29,6 +29,7 @@ internal/handoff/           brief.md e report.md
 internal/orchestrator/      máquina de estados e loop dev↔QA
 internal/tui/               painel Bubble Tea, tema baralho
 internal/notify/            avisos de desktop ao fim da tarefa (beeep; Notifier injetável)
+internal/textedit/          edição dos campos de texto (colar, Alt+Backspace, caixa de altura fixa)
 .agents/skills/             skills próprias do projeto (agy); .claude/skills/ tem links para elas (claude)
 
 ## Contrato do Agent (não alterar)

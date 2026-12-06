@@ -158,3 +158,15 @@ func TestTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchNotifiesOnlyOncePerTask(t *testing.T) {
+	r := &recorder{}
+	drain(Watch(context.Background(), feed(
+		orchestrator.Event{Kind: orchestrator.EventState, Status: state.StatusCompleted},
+		orchestrator.Event{Kind: orchestrator.EventState, Status: state.StatusCompleted},
+		orchestrator.Event{Kind: orchestrator.EventState, Status: state.StatusFailed},
+	), r, Task{Goal: "x"}))
+	if n := len(r.all()); n != 1 {
+		t.Fatalf("%d notificações, quer 1", n)
+	}
+}
