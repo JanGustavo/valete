@@ -108,7 +108,7 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 	m.reportSummary = ""
 	m.pageScroll = 0
 	m.inputActive = false
-	m.inputText = ""
+	m.inputText = textedit.Field{}
 	for _, c := range m.cards {
 		c.status = state.StatusIdle
 		c.goal = goal
@@ -211,14 +211,16 @@ func (m Model) renderPromptBox(totalW int) string {
 			Background(colorSurface).
 			Bold(true).
 			Width(innerW).
-			Render(truncate("♦ NOVO PROMPT  (Enter enviar • Esc voltar • ↑/↓ rolar)", innerW))
+			Render(truncate("♦ NOVO PROMPT  (Enter enviar • Esc voltar • ←/→ Home/End mover • PgUp/PgDn rolar)", innerW))
 		rows := min(10, max(3, m.height/4))
-		content = "\n" + lipgloss.NewStyle().
-			Foreground(colorCream).
-			Background(colorSurface).
-			Bold(true).
-			Width(innerW).
-			Render(strings.Join(textedit.Box(m.inputText, innerW, rows), "\n"))
+		st := lipgloss.NewStyle().Foreground(colorCream).Background(colorSurface).Bold(true)
+		lines := m.inputText.Box(innerW, rows, st.Render, st.Reverse(true).Render)
+		for i, l := range lines {
+			if pad := innerW - lipgloss.Width(l); pad > 0 {
+				lines[i] = l + st.Render(strings.Repeat(" ", pad))
+			}
+		}
+		content = "\n" + strings.Join(lines, "\n")
 	}
 	return theme.Fill(lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).

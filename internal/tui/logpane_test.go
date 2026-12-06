@@ -125,8 +125,8 @@ func TestPastedPromptStaysInsideTheBox(t *testing.T) {
 	m.finished, m.inputActive = true, true
 	big := strings.Repeat("Você é um especialista sênior em naming e branding.\r", 80)
 	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Paste: true, Runes: []rune(big)})
-	if strings.Contains(m.inputText, "\r") || strings.Count(m.inputText, "\n") != 80 {
-		t.Fatalf("texto colado não normalizado: %d quebras", strings.Count(m.inputText, "\n"))
+	if strings.Contains(m.inputText.Text, "\r") || strings.Count(m.inputText.Text, "\n") != 80 {
+		t.Fatalf("texto colado não normalizado: %d quebras", strings.Count(m.inputText.Text, "\n"))
 	}
 	view := m.View()
 	if strings.Contains(view, "\r") {
@@ -139,7 +139,30 @@ func TestPastedPromptStaysInsideTheBox(t *testing.T) {
 		t.Fatalf("buracos: %v", err)
 	}
 	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyBackspace, Alt: true})
-	if strings.HasSuffix(m.inputText, "branding.\n") {
+	if strings.HasSuffix(m.inputText.Text, "branding.\n") {
 		t.Fatal("alt+backspace não apagou")
+	}
+}
+
+// No campo "novo prompt", setas, Home/End e Delete editam no cursor.
+func TestPromptFieldMovesCursor(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.finished, m.inputActive = true, true
+	for _, k := range []tea.KeyMsg{
+		{Type: tea.KeyRunes, Runes: []rune("ac")},
+		{Type: tea.KeyLeft},
+		{Type: tea.KeyRunes, Runes: []rune("b")},
+		{Type: tea.KeyHome},
+		{Type: tea.KeyRunes, Runes: []rune(">")},
+		{Type: tea.KeyEnd},
+		{Type: tea.KeyRunes, Runes: []rune("!")},
+		{Type: tea.KeyHome},
+		{Type: tea.KeyDelete},
+	} {
+		m, _ = update(t, m, k)
+	}
+	if m.inputText.Text != "abc!" || m.inputText.Pos() != 0 {
+		t.Fatalf("campo = %q cursor %d, quer \"abc!\" no início", m.inputText.Text, m.inputText.Pos())
 	}
 }

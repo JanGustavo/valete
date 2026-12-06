@@ -30,10 +30,10 @@ func TestSendPermissionDeniedFromRealFixture(t *testing.T) {
 	if !errors.As(last.Err, &denied) || !denied.Permanent() || !denied.PermissionDenied() {
 		t.Fatalf("erro sem as interfaces do orquestrador: %v", last.Err)
 	}
-	if got := denied.AllowSuggestions(); !reflect.DeepEqual(got, []string{"touch marcador.txt"}) {
-		t.Fatalf("sugestões = %v, quer [touch marcador.txt] (sem duplicar system+result)", got)
+	if got := denied.AllowSuggestions(); !reflect.DeepEqual(got, []string{"touch"}) {
+		t.Fatalf("sugestões = %v, quer [touch] (sem duplicar system+result)", got)
 	}
-	if !strings.Contains(last.Err.Error(), `--allow "touch marcador.txt"`) {
+	if !strings.Contains(last.Err.Error(), `--allow "touch"`) {
 		t.Fatalf("mensagem sem sugestão de --allow: %v", last.Err)
 	}
 }

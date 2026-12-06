@@ -573,8 +573,8 @@ func TestPromptFollowUpStartsNewCycle(t *testing.T) {
 		m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
 	// 'q' agora entra no input em vez de sair.
-	if m.inputText != "qualidade e bench" {
-		t.Fatalf("inputText = %q", m.inputText)
+	if m.inputText.Text != "qualidade e bench" {
+		t.Fatalf("inputText = %q", m.inputText.Text)
 	}
 
 	m, cmd := update(t, m, tea.KeyMsg{Type: tea.KeyEnter})

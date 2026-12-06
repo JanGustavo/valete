@@ -1,12 +1,16 @@
 package agy
 
-import "time"
+import (
+	"time"
+
+	"github.com/jangustavo/valete/internal/agent"
+)
 
 // DefaultAllowRules são os comandos liberados no modo headless por padrão.
 // Comandos de rede (go get, go mod tidy, go install) ficam fora: para
 // liberá-los use --allow ou .valete/config.json.
 func DefaultAllowRules() []string {
-	return []string{
+	return append([]string{
 		"go build",
 		"go test",
 		"go vet",
@@ -24,7 +28,7 @@ func DefaultAllowRules() []string {
 		"find",
 		"git status",
 		"git diff",
-	}
+	}, agent.ReadOnlyAllowRules()...)
 }
 
 // Config configura o adapter do Antigravity.

@@ -1,43 +1,117 @@
-// Package textedit é a edição mínima dos campos de texto do Valete (objetivo
-// da tarefa, regras de contexto, nomes): digitar, colar textos grandes
-// (bracketed paste, Ctrl+Shift+V), apagar letra, palavra ou linha como num
-// shell, e mostrar o texto em uma caixa de altura fixa.
+// Package textedit é a edição dos campos de texto do Valete (objetivo da
+// tarefa, regras de contexto, nomes) com os atalhos de um terminal: cursor
+// com setas, Home/End, pular e apagar palavras, colar textos grandes
+// (bracketed paste, Ctrl+Shift+V) e uma caixa de altura fixa para mostrar.
 package textedit
 
 import (
-	"fmt"
 	"strings"
 	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Apply aplica a tecla ao texto. handled=false quando a tecla não é de
-// edição (Enter, Esc, setas...) e cabe a quem chamou tratá-la.
+// Field é um campo de texto com cursor. After conta as runas depois do
+// cursor: o valor zero (e qualquer texto novo) deixa o cursor no fim.
+type Field struct {
+	Text  string
+	After int
+}
+
+// NewField cria um campo com o cursor no fim do texto.
+func NewField(s string) Field { return Field{Text: s} }
+
+// Pos é a posição do cursor em runas, a partir do início.
+func (f Field) Pos() int {
+	n := len([]rune(f.Text))
+	return n - min(max(f.After, 0), n)
+}
+
+func (f *Field) set(r []rune, pos int) {
+	pos = min(max(pos, 0), len(r))
+	f.Text, f.After = string(r), len(r)-pos
+}
+
+// Apply aplica a tecla. handled=false quando a tecla não é de edição
+// (Enter, Esc, PgUp...) ou, em ↑/↓, quando o texto tem uma linha só: aí
+// quem chamou decide (rolar a tela, mover numa lista).
 //
-//	letras, espaço, colar   acrescentam (multiline=false troca \n por espaço)
-//	backspace               apaga a última letra
-//	alt+backspace, ctrl+w   apagam a última palavra
-//	ctrl+u                  apaga a linha atual (ou a quebra, se vazia)
-func Apply(text string, msg tea.KeyMsg, multiline bool) (string, bool) {
+//	←/→  Ctrl+B/Ctrl+F            letra anterior/seguinte
+//	Alt+←/→ Ctrl+←/→ Alt+B/Alt+F  palavra anterior/seguinte
+//	Home/End  Ctrl+A/Ctrl+E       início/fim da linha
+//	Ctrl+Home/Ctrl+End            início/fim do texto
+//	↑/↓                           linha de cima/baixo (texto com várias linhas)
+//	Backspace / Delete Ctrl+D     apaga antes/depois do cursor
+//	Alt+Backspace Ctrl+W / Alt+D  apaga a palavra antes/depois
+//	Ctrl+U / Ctrl+K               apaga até o início/fim da linha
+//	letras, espaço, colar         inserem no cursor (sem multiline, \n vira espaço)
+func (f *Field) Apply(msg tea.KeyMsg, multiline bool) bool {
+	r := []rune(f.Text)
+	pos := f.Pos()
 	switch msg.String() {
-	case "alt+backspace", "ctrl+w":
-		return DeleteWord(text), true
-	case "ctrl+u":
-		return DeleteLine(text), true
-	}
-	switch msg.Type {
-	case tea.KeyBackspace:
-		if msg.Alt {
-			return DeleteWord(text), true
+	case "left", "ctrl+b":
+		f.set(r, pos-1)
+	case "right", "ctrl+f":
+		f.set(r, pos+1)
+	case "alt+left", "ctrl+left", "alt+b":
+		f.set(r, wordLeft(r, pos))
+	case "alt+right", "ctrl+right", "alt+f":
+		f.set(r, wordRight(r, pos))
+	case "home", "ctrl+a":
+		f.set(r, lineStart(r, pos))
+	case "end", "ctrl+e":
+		f.set(r, lineEnd(r, pos))
+	case "ctrl+home":
+		f.set(r, 0)
+	case "ctrl+end":
+		f.set(r, len(r))
+	case "up", "down":
+		if !strings.Contains(f.Text, "\n") {
+			return false
 		}
-		return dropLastRune(text), true
-	case tea.KeySpace:
-		return text + " ", true
-	case tea.KeyRunes:
-		return text + Normalize(string(msg.Runes), multiline), true
+		f.set(r, vertical(r, pos, msg.String() == "up"))
+	case "backspace", "ctrl+h":
+		if pos > 0 {
+			f.set(append(r[:pos-1:pos-1], r[pos:]...), pos-1)
+		}
+	case "delete", "ctrl+d":
+		if pos < len(r) {
+			f.set(append(r[:pos:pos], r[pos+1:]...), pos)
+		}
+	case "alt+backspace", "ctrl+w":
+		to := wordLeft(r, pos)
+		f.set(append(r[:to:to], r[pos:]...), to)
+	case "alt+d", "alt+delete":
+		to := wordRight(r, pos)
+		f.set(append(r[:pos:pos], r[to:]...), pos)
+	case "ctrl+u":
+		from := lineStart(r, pos)
+		if from == pos && pos > 0 { // início da linha: junta com a de cima
+			from--
+		}
+		f.set(append(r[:from:from], r[pos:]...), from)
+	case "ctrl+k":
+		to := lineEnd(r, pos)
+		if to == pos && pos < len(r) {
+			to++
+		}
+		f.set(append(r[:pos:pos], r[to:]...), pos)
+	default:
+		var ins string
+		switch {
+		case msg.Type == tea.KeySpace:
+			ins = " "
+		case msg.Type == tea.KeyRunes && (!msg.Alt || msg.Paste):
+			ins = Normalize(string(msg.Runes), multiline)
+		default:
+			return false
+		}
+		add := []rune(ins)
+		out := make([]rune, 0, len(r)+len(add))
+		out = append(append(append(out, r[:pos]...), add...), r[pos:]...)
+		f.set(out, pos+len(add))
 	}
-	return text, false
+	return true
 }
 
 // Normalize prepara texto digitado ou colado: quebras \r\n e \r (o XFCE e
@@ -62,93 +136,64 @@ func Normalize(s string, multiline bool) string {
 	return b.String()
 }
 
-// DeleteWord apaga a palavra antes do fim, junto com os espaços depois
-// dela, como Alt+Backspace no bash/zsh. Uma quebra de linha é uma palavra.
-func DeleteWord(text string) string {
-	r := []rune(text)
-	i := len(r)
-	for i > 0 && r[i-1] == ' ' {
-		i--
+// wordLeft volta até o início da palavra anterior (pulando espaços), como
+// Alt+B no bash. Uma quebra de linha conta como palavra.
+func wordLeft(r []rune, pos int) int {
+	for pos > 0 && r[pos-1] == ' ' {
+		pos--
 	}
-	if i > 0 && r[i-1] == '\n' {
-		return string(r[:i-1])
+	if pos > 0 && r[pos-1] == '\n' {
+		return pos - 1
 	}
-	for i > 0 && !unicode.IsSpace(r[i-1]) {
-		i--
+	for pos > 0 && !unicode.IsSpace(r[pos-1]) {
+		pos--
 	}
-	return string(r[:i])
+	return pos
 }
 
-// DeleteLine apaga a linha atual; numa linha vazia, apaga a quebra.
-func DeleteLine(text string) string {
-	if strings.HasSuffix(text, "\n") {
-		return strings.TrimSuffix(text, "\n")
+// wordRight avança até o fim da próxima palavra, como Alt+F no bash.
+func wordRight(r []rune, pos int) int {
+	for pos < len(r) && r[pos] == ' ' {
+		pos++
 	}
-	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
-		return text[:i+1]
+	if pos < len(r) && r[pos] == '\n' {
+		return pos + 1
 	}
-	return ""
+	for pos < len(r) && !unicode.IsSpace(r[pos]) {
+		pos++
+	}
+	return pos
 }
 
-func dropLastRune(s string) string {
-	r := []rune(s)
-	if len(r) == 0 {
-		return s
+func lineStart(r []rune, pos int) int {
+	for pos > 0 && r[pos-1] != '\n' {
+		pos--
 	}
-	return string(r[:len(r)-1])
+	return pos
 }
 
-// Box devolve as linhas para mostrar o texto em width colunas e no máximo
-// rows linhas, com o cursor █ no fim. Se não couber, a primeira linha
-// avisa quanto ficou acima e o tamanho do texto; o fim (onde se digita)
-// fica sempre visível.
-func Box(text string, width, rows int) []string {
-	width = max(4, width)
-	rows = max(1, rows)
-	var lines []string
-	for i, l := range strings.Split(text+"█", "\n") {
-		prefix := "  "
-		if i == 0 {
-			prefix = "> "
+func lineEnd(r []rune, pos int) int {
+	for pos < len(r) && r[pos] != '\n' {
+		pos++
+	}
+	return pos
+}
+
+// vertical vai para a linha de cima/baixo mantendo a coluna (ou o fim da
+// linha, se ela for mais curta); na primeira/última linha vai ao início/fim.
+func vertical(r []rune, pos int, up bool) int {
+	start := lineStart(r, pos)
+	col := pos - start
+	if up {
+		if start == 0 {
+			return 0
 		}
-		lines = append(lines, wrap(prefix+l, width)...)
+		prev := lineStart(r, start-1)
+		return min(prev+col, start-1)
 	}
-	if len(lines) <= rows {
-		return lines
+	end := lineEnd(r, pos)
+	if end == len(r) {
+		return len(r)
 	}
-	keep := max(1, rows-1)
-	hidden := len(lines) - keep
-	head := fmt.Sprintf("↑ %d linhas acima · %d linhas, %d caracteres", hidden, strings.Count(text, "\n")+1, len([]rune(text)))
-	if rows == 1 {
-		return lines[len(lines)-1:]
-	}
-	return append([]string{cut(head, width)}, lines[len(lines)-keep:]...)
-}
-
-func wrap(s string, width int) []string {
-	r := []rune(s)
-	if len(r) <= width {
-		return []string{s}
-	}
-	var out []string
-	for len(r) > width {
-		at := width
-		for j := width; j > width/2; j-- {
-			if r[j-1] == ' ' {
-				at = j
-				break
-			}
-		}
-		out = append(out, string(r[:at]))
-		r = r[at:]
-	}
-	return append(out, string(r))
-}
-
-func cut(s string, width int) string {
-	r := []rune(s)
-	if len(r) <= width {
-		return s
-	}
-	return string(r[:width-1]) + "…"
+	return min(end+1+col, lineEnd(r, end+1))
 }

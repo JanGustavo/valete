@@ -8,6 +8,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/config"
+	"github.com/jangustavo/valete/internal/textedit"
 	"github.com/jangustavo/valete/internal/theme"
 )
 
@@ -21,7 +22,7 @@ func sizedHub(screen hubScreen, w, h int) homeModel {
 		contextPaths: map[string]string{"project": "/data/data/com.termux/files/home/projetos/valete/.valete/context.md"},
 	})
 	m.screen, m.width, m.height = screen, w, h
-	m.input = "um objetivo bem comprido para ver se a caixa de texto quebra direito"
+	m.input = textedit.NewField("um objetivo bem comprido para ver se a caixa de texto quebra direito")
 	return m
 }
 

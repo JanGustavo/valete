@@ -2,6 +2,13 @@
 
 ## Não lançado
 
+### Correções
+- **Permissões de leitura**: o QA lia o brief com `sed -n` e a tarefa inteira caía em FAILED. Agora os dois adapters liberam por padrão também comandos só de leitura: `head`, `tail`, `wc`, `grep`, `rg`, `sed -n`, `diff`, `sort`, `uniq`, `cut`, `tree`, `file`, `stat`, `git log`/`show`/`ls-files`/`blame` e `go doc`. O prompt do QA pede para ler arquivos com a ferramenta de leitura do agente ou `cat`, sem `sed`/`awk`/pipes.
+- **Sugestão de `--allow` útil**: em vez do comando inteiro (que só liberava aquela linha exata e levava `$p` para o shell expandir), sugere a regra: programa + subcomando ou primeira flag (`--allow "sed -n"`, `--allow "go mod tidy"`, `--allow "grep -rn"`); para `rm`, `mv`, `chmod` e afins continua o comando exato. As sugestões saem citadas com segurança para o shell, e a mensagem mostra como liberar de vez: `"allow": [...]` no papel em `.valete/config.json`.
+
+### Mudanças
+- **Cursor nos campos de texto**: setas ←/→ (e ↑/↓ em texto com várias linhas), Home/End, Ctrl+A/Ctrl+E, Ctrl+Home/Ctrl+End, Alt+←/→ ou Ctrl+←/→ (palavra), Delete/Ctrl+D, Alt+D (apaga a palavra seguinte), Ctrl+K (apaga até o fim da linha) e Ctrl+U (até o início). Digitar e colar inserem no cursor, desenhado em vídeo reverso; a caixa acompanha o cursor e mostra quanto ficou acima/abaixo. Vale para a central, o novo prompt do painel (onde PgUp/PgDn rolam a tela) e o `configure`.
+
 ## v1.1.1 (2026-12-06)
 
 ### Mudanças

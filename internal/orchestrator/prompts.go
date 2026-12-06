@@ -84,7 +84,7 @@ func qaPromptWithContext(task state.Task, projectCtx string, continuedSession bo
 		b.WriteString("Se existir .valete/context.md no workspace, leia-o antes de validar.\n")
 	}
 	fmt.Fprintf(&b,
-		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
+		"Verifique usando somente: go build, go vet, go test, gofmt -l, ls, cat, grep, head, tail. Para ler arquivos (inclusive o brief) prefira a ferramenta de leitura do próprio agente ou cat; não use sed, awk nem pipes. Rode comandos simples, um por vez. Se um comando for negado, diga no report qual foi e use status: failed.\n"+
 			"Avalie conformidade com as regras de negócio, integrações entre módulos e testes (unitários e de integração). Se algo violar a regra de negócio ou quebrar contrato existente, reprove.\n"+
 			"Brief: .valete/tasks/%s/brief.md\n"+
 			"Escreva o veredito em .valete/tasks/%s/report.md seguindo EXATAMENTE este formato:\n"+
