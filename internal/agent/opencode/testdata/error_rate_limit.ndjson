@@ -1,0 +1,2 @@
+{"type":"step_start","timestamp":1796574113534,"sessionID":"ses_nao_existe_999","part":{"id":"prt_24c296efe0013aJQENgb9B4TRq","sessionID":"ses_nao_existe_999","messageID":"msg_24c296e300012EXvbiCyJIFAbO","type":"step-start"}}
+{"type":"error","timestamp":1796574113555,"sessionID":"ses_nao_existe_999","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.","status":429,"retryAfterMs":27487000}}

@@ -24,6 +24,7 @@ internal/agent/agenttest/   suíte RunConformance, vale para QUALQUER adapter
 internal/agent/registry/    mapa nome -> factory de agentes
 internal/agent/agy/         adapter Antigravity (FASE 2, em construção)
 internal/agent/claude/      adapter Claude Code (FASE 3, pronto)
+internal/agent/opencode/    adapter OpenCode CLI v1 e v2 (FASE 4, pronto)
 internal/state/             state.json (tarefas, sessões, tentativas)
 internal/handoff/           brief.md e report.md
 internal/orchestrator/      máquina de estados e loop dev↔QA
@@ -84,3 +85,13 @@ Painel inicial mínimo; Enter expande detalhes (▾).
 - Slash commands e skills: "/nome" no prompt, mesmo no meio do texto, é executado pelo modelo via ferramenta Skill (testado na 2.1.337).
 - Fixtures reais em internal/agent/claude/testdata/: stream_ok.ndjson, stream_resume.ndjson, denied.ndjson, max_turns.ndjson, resume_notfound.ndjson/.stderr.
 - Conformidade real (VALETE_CLAUDE_E2E=1) roda em diretório temporário, modo plan, sem regras de Bash e com a variável limpa para o filho: o claude herda o ambiente e um `go test` dele recursaria.
+
+## Referência: OpenCode CLI (opencode v1.x e v2.x)
+- Turno único:
+  - v2.x: `opencode run --format json --standalone [--archived] [--session ID] [--model provider/model#variant] [--agent build|plan] [--auto] -- "<prompt>"`
+  - v1.x: `opencode run --format json [--session ID] [--model provider/model] [--variant low|medium|high] [--agent build|plan] -- "<prompt>"`
+- Detecção de versão: `opencode --version` (ex.: `opencode v2.4.5` → v2; `1.3.12` → v1), cacheada na instância (ou fixa via `Config.MajorVersion`).
+- Modelos e sessões: `opencode models` (`provider/model`, uma por linha) e `opencode session list --format json [-n N]` funcionam em v1 e v2. `valete models --agent opencode` lista os modelos do OpenCode.
+- NDJSON em stdout, uma linha por evento: `step_start`, `reasoning`, `tool_use` (v2 usa `tool: "shell"` e `input.path`; v1 usa `tool: "bash"` e `input.filePath`), `text`, `step_finish` (tokens por step: `input`, `output`, `reasoning`, `cache.read`, `cache.write`), `error` (v2: `type`/`message`/`status`/`retryAfterMs`; v1: `name`/`data.message`/`data.statusCode` — pode sair com exit 0!).
+- Permissões: no v2 `--standalone` é obrigatório para que `OPENCODE_CONFIG_CONTENT` seja lido em vez do serviço em segundo plano. O formato `{"permission":{"bash":{"*":"ask","<regra>":"allow","<regra> *":"allow"}}}` funciona no v1 e é traduzido automaticamente para `permissions` (`action: "shell"`) no v2. Em modo headless, `"ask"` auto-rejeita imediatamente sem bloquear e vira `PermissionDeniedError` com sugestões `--allow`.
+- Fixtures reais em `internal/agent/opencode/testdata/`. Conformidade real opcional com `VALETE_OPENCODE_E2E=1`.

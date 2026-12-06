@@ -1,0 +1,18 @@
+[
+  {
+    "id": "ses_db3d64ff4ffeamxbs3wzXP7LWf",
+    "title": "Ler arquivo.txt e rodar pwd",
+    "updated": 1796574134433,
+    "created": 1796574130188,
+    "projectId": "a5813b9709495458a363b00b5e892a8a225b44b3",
+    "directory": "/tmp/valete-oc-probe"
+  },
+  {
+    "id": "ses_db3d75d33ffemGj8zREZ8tnzZ5",
+    "title": "Resposta exata OK",
+    "updated": 1796574100541,
+    "created": 1796574061331,
+    "projectId": "a5813b9709495458a363b00b5e892a8a225b44b3",
+    "directory": "/tmp/valete-oc-probe"
+  }
+]
