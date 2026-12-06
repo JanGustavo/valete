@@ -94,6 +94,7 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 	var deniedCommands []string
 	var silentCommands []string
 	var activeCommand string
+	toolAnnounced := make(map[int]bool) // step_index já anunciados como EventTool
 
 	ensureInit := func() bool {
 		if initSent {
@@ -137,6 +138,16 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 			}
 			if step.ConversationID != "" {
 				sessionID = step.ConversationID
+			}
+			if step.ToolInfo != nil && !toolAnnounced[step.StepIndex] && (step.State == "ACTIVE" || step.State == "DONE") {
+				// Anuncia a ação uma vez por step para o mini terminal da UI.
+				toolAnnounced[step.StepIndex] = true
+				if !ensureInit() {
+					return
+				}
+				if !emit(ctx, ch, agent.Event{Kind: agent.EventTool, SessionID: sessionID, Text: agyToolSummary(step)}) {
+					return
+				}
 			}
 			if step.ToolInfo != nil {
 				cmdLine := strings.TrimSpace(step.ToolInfo.Parameters.CommandLine)
@@ -322,4 +333,22 @@ func appendUnique(values []string, value string) []string {
 		}
 	}
 	return append(values, value)
+}
+
+// agyToolSummary descreve um step de ferramenta do agy em uma linha:
+// "$ <comando>" para run_command, o nome da ferramenta nos demais.
+func agyToolSummary(step *wireStepUpdate) string {
+	if cmd := strings.Join(strings.Fields(step.ToolInfo.Parameters.CommandLine), " "); cmd != "" {
+		return "$ " + cmd
+	}
+	return strings.TrimSpace(firstNonEmptyString(step.ToolInfo.Name, step.ToolName, "ferramenta"))
+}
+
+func firstNonEmptyString(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

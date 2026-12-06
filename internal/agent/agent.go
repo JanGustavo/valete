@@ -51,8 +51,12 @@ const (
 	EventInit     EventKind = "init"
 	EventText     EventKind = "text"
 	EventStepDone EventKind = "step_done"
-	EventResult   EventKind = "result"
-	EventError    EventKind = "error"
+	// EventTool descreve, em Text, uma ação do agente (comando, leitura ou
+	// escrita de arquivo, busca) para a UI acompanhar o trabalho. Opcional:
+	// adapters que não sabem detalhar ações simplesmente não o emitem.
+	EventTool   EventKind = "tool"
+	EventResult EventKind = "result"
+	EventError  EventKind = "error"
 )
 
 // Event é uma mensagem emitida pelo agente durante Send.

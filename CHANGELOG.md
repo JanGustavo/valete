@@ -2,6 +2,10 @@
 
 ## Não lançado
 
+### Novidades
+- **Mini terminal em cada carta**: o painel mostra, ao vivo e lado a lado, o que o Dev e o QA estão fazendo: texto do agente, ações (`$ go test ./...`, `leu brief.md`, `escreveu nomes.md`), raciocínio (`· pensando · ~19.4k`, atualizado no lugar), marcos de tentativa e de fim de turno e erros. A altura acompanha o terminal (até 18 linhas lado a lado; 3 a 8 empilhado, no Termux) e encolhe quando os detalhes estão abertos; a tecla `t` esconde/mostra.
+- **Contrato do agente**: novo evento opcional `EventTool` (descrição de uma ação em uma linha), emitido pelos adapters `claude` (ferramentas do Claude Code) e `agy` (steps de ferramenta, ex.: `run_command`); as três regras do contrato não mudam.
+
 ### Correções
 - **Painel mostra o turno ao vivo**: cada carta tem o próprio estado (quem trabalha fica `RUNNING`, o outro `WAITING`; antes as duas copiavam o estado da tarefa) e o título diz quem está trabalhando (`DEV ♥ trabalhando`). Durante o turno a carta mostra o progresso (`pensando · ~19.4k`), inclusive o raciocínio do Claude antes da primeira resposta, que antes deixava `tokens: 0` por minutos.
 - **Modelo e cota atualizados após cada turno**: o orquestrador emite `EventInfo` com o `Info()` do agente depois do turno; antes o painel lia só no início, quando o `claude` ainda não sabia o modelo nem a cota (`modelo: —`, `cota: —`).

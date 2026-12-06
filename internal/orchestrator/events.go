@@ -29,6 +29,9 @@ const (
 	// EventInfo traz o Info atualizado do agente do papel após o turno
 	// (modelo efetivo e cota só são conhecidos depois de rodar).
 	EventInfo EventKind = "info"
+	// EventTool traz, em Text, uma ação do agente do papel (comando, arquivo
+	// lido ou escrito) para o mini terminal da UI.
+	EventTool EventKind = "tool"
 )
 
 // Event é uma atualização do orquestrador para a UI.

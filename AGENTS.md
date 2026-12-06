@@ -33,6 +33,7 @@ internal/tui/               painel Bubble Tea, tema baralho
 - O primeiro evento é "init" com o SessionID (novo ou retomado).
 - O canal fecha após exatamente UM evento "result" OU "error".
 - Cancelar o ctx encerra o canal.
+- Entre o init e o fim, eventos opcionais: EventText, EventStepDone (uso parcial) e EventTool (ação em uma linha, para o mini terminal da TUI).
 
 ## Estados
 IDLE → RUNNING → WAITING → COMPLETED | FAILED

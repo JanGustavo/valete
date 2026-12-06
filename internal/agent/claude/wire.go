@@ -64,9 +64,17 @@ type wireContent struct {
 	IsError bool          `json:"is_error"`
 }
 
-// wireToolInput traz os argumentos da ferramenta; só o comando interessa.
+// wireToolInput traz os argumentos da ferramenta usados para descrevê-la
+// (toolSummary) e para listar comandos negados.
 type wireToolInput struct {
-	Command string `json:"command"`
+	Command     string `json:"command"`
+	Description string `json:"description"`
+	FilePath    string `json:"file_path"`
+	Path        string `json:"path"`
+	Pattern     string `json:"pattern"`
+	Query       string `json:"query"`
+	URL         string `json:"url"`
+	Skill       string `json:"skill"`
 }
 
 // wireDenial é uma ação negada listada no result.

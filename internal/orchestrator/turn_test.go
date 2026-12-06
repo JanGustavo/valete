@@ -14,8 +14,9 @@ type thinkingAgent struct{ ran bool }
 func (a *thinkingAgent) Name() string { return "pensador" }
 
 func (a *thinkingAgent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event, error) {
-	ch := make(chan agent.Event, 3)
+	ch := make(chan agent.Event, 4)
 	ch <- agent.Event{Kind: agent.EventInit, SessionID: "s1"}
+	ch <- agent.Event{Kind: agent.EventTool, Text: "$ go test ./..."}
 	ch <- agent.Event{Kind: agent.EventStepDone, Usage: &agent.Usage{Thinking: 150, Total: 150}}
 	ch <- agent.Event{Kind: agent.EventResult, Text: "ok", Usage: &agent.Usage{Output: 200, Total: 300}}
 	close(ch)
@@ -40,7 +41,7 @@ func TestRunTurnAnnouncesTurnProgressAndInfo(t *testing.T) {
 	}
 
 	var kinds []EventKind
-	var progress, info *Event
+	var progress, info, tool *Event
 	for ev := range ch {
 		ev := ev
 		kinds = append(kinds, ev.Kind)
@@ -49,6 +50,8 @@ func TestRunTurnAnnouncesTurnProgressAndInfo(t *testing.T) {
 			progress = &ev
 		case EventInfo:
 			info = &ev
+		case EventTool:
+			tool = &ev
 		}
 	}
 	if len(kinds) == 0 || kinds[0] != EventTurn {
@@ -59,6 +62,9 @@ func TestRunTurnAnnouncesTurnProgressAndInfo(t *testing.T) {
 	}
 	if progress == nil || progress.Role != "dev" || progress.Usage.Thinking != 150 {
 		t.Fatalf("progresso = %+v, quer dev com 150 de thinking", progress)
+	}
+	if tool == nil || tool.Role != "dev" || tool.Text != "$ go test ./..." {
+		t.Fatalf("ferramenta = %+v, quer dev com o comando", tool)
 	}
 	if info == nil || info.Info.Model != "claude-opus-5-5" || len(info.Info.Quota) != 1 {
 		t.Fatalf("info = %+v, quer modelo e cota conhecidos após o turno", info)

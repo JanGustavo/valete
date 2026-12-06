@@ -52,7 +52,7 @@ func (a *Agent) Send(ctx context.Context, req agent.Request) (<-chan agent.Event
 		defer stdout.Close()
 		defer log.close()
 		s := &turnStream{a: a, ctx: ctx, turnCtx: turnCtx, req: req, ch: ch, log: log,
-			sessionID: req.SessionID, commands: make(map[string]string), steps: make(map[string]bool)}
+			sessionID: req.SessionID, commands: make(map[string]string), steps: make(map[string]bool), tools: make(map[string]bool)}
 		s.run(stdout, wait)
 	}()
 	return ch, nil
@@ -73,6 +73,7 @@ type turnStream struct {
 	result    *wireEvent
 	commands  map[string]string // tool_use_id -> comando Bash
 	steps     map[string]bool   // IDs de mensagens já contadas
+	tools     map[string]bool   // tool_use_id já anunciados como EventTool
 	denied    []wireDenial
 }
 
@@ -180,6 +181,13 @@ func (s *turnStream) handle(ev *wireEvent) bool {
 			case "tool_use":
 				if c.Input.Command != "" {
 					s.commands[c.ID] = c.Input.Command
+				}
+				// A mesma mensagem pode chegar repetida: anuncia cada ação uma vez.
+				if c.ID != "" && !s.tools[c.ID] {
+					s.tools[c.ID] = true
+					if !s.emit(agent.Event{Kind: agent.EventTool, Text: toolSummary(c.Name, c.Input)}) {
+						return false
+					}
 				}
 			case "text":
 				if c.Text != "" && !s.emit(agent.Event{Kind: agent.EventText, Text: c.Text}) {

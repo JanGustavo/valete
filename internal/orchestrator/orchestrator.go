@@ -379,6 +379,8 @@ func (o *Orchestrator) runAgent(ctx context.Context, a agent.Agent, role, prompt
 				emit(ctx, ch, Event{Kind: EventText, TaskID: taskID, Role: role, Text: ev.Text})
 			case agent.EventStepDone:
 				emitProgress(ctx, ch, taskID, role, ev.Usage)
+			case agent.EventTool:
+				emit(ctx, ch, Event{Kind: EventTool, TaskID: taskID, Role: role, Text: ev.Text})
 			case agent.EventResult:
 				if ev.Usage != nil {
 					out.usage = ev.Usage

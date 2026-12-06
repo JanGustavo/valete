@@ -206,3 +206,48 @@ func TestSendReportsThinkingProgress(t *testing.T) {
 		t.Fatalf("Info depois do turno = %+v, %v; quer modelo do init", info, err)
 	}
 }
+
+// Cada ferramenta vira um EventTool (uma vez, mesmo se a mensagem repetir)
+// com uma descrição de uma linha, para o mini terminal da carta.
+func TestSendAnnouncesToolsOnce(t *testing.T) {
+	a := newTestAgent(streamRunner(t, "tools.ndjson"))
+	events := send(t, a, agent.Request{Prompt: "trabalhe"})
+	var tools []string
+	for _, ev := range events {
+		if ev.Kind == agent.EventTool {
+			tools = append(tools, ev.Text)
+		}
+	}
+	want := []string{"$ go test ./...", "escreveu nomes.md"}
+	if strings.Join(tools, "|") != strings.Join(want, "|") {
+		t.Fatalf("ferramentas = %q, quer %q", tools, want)
+	}
+	if last := lastEvent(t, events); last.Kind != agent.EventResult {
+		t.Fatalf("último evento = %+v, quer result", last)
+	}
+}
+
+func TestToolSummary(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	cases := []struct {
+		name string
+		in   wireToolInput
+		want string
+	}{
+		{"Read", wireToolInput{FilePath: "/a/b/c.go"}, "leu c.go"},
+		{"Edit", wireToolInput{FilePath: "main.go"}, "editou main.go"},
+		{"Grep", wireToolInput{Pattern: "func main"}, "buscou func main"},
+		{"WebSearch", wireToolInput{Query: "naipe marca registrada"}, "pesquisou na web: naipe marca registrada"},
+		{"Skill", wireToolInput{Skill: "design"}, "skill /design"},
+		{"TodoWrite", wireToolInput{}, "TodoWrite"},
+		{"Task", wireToolInput{Description: "revisar nomes"}, "Task: revisar nomes"},
+	}
+	for _, c := range cases {
+		if got := toolSummary(c.name, c.in); got != c.want {
+			t.Fatalf("toolSummary(%s) = %q, quer %q", c.name, got, c.want)
+		}
+	}
+	if got := toolSummary("Bash", wireToolInput{Command: long}); len([]rune(got)) != maxToolSummary || !strings.HasSuffix(got, "…") {
+		t.Fatalf("comando longo não foi cortado: %d runas", len([]rune(got)))
+	}
+}

@@ -261,6 +261,9 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	fmt.Fprintf(&b, "%s\n", lipgloss.NewStyle().MaxWidth(innerW).Render(statusLine))
 	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", goalTitle(c.goal), valueStyle, innerW))
 	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("tempo: "), surfaceSpace, valueStyle.Render(formatDuration(m.elapsed())))
+	if rows := m.logRows(); rows > 0 {
+		fmt.Fprintf(&b, "%s\n", c.renderLog(innerW, rows, logEmptyHint(c.role)))
+	}
 	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
 
 	if c.expanded {
@@ -390,8 +393,8 @@ func (m Model) footerHelps(scrollable bool) []string {
 		}
 	}
 	return []string{
-		scrollKey + "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair",
-		scrollKey + "←/→ carta • enter detalhes • a tudo • y/Y copiar • q sair",
+		scrollKey + "←/→ carta • enter detalhes • a tudo • t terminal • y copiar carta • Y copiar report • q sair",
+		scrollKey + "←/→ carta • enter detalhes • a tudo • t terminal • y/Y copiar • q sair",
 		scrollShort + "←→ carta • enter • a tudo • q sair",
 		scrollShort + "←→ • enter • q sair",
 	}
