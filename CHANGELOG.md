@@ -4,6 +4,7 @@
 
 ### Novidades
 - **Mini terminal em cada carta**: o painel mostra, ao vivo e lado a lado, o que o Dev e o QA estão fazendo: texto do agente, ações (`$ go test ./...`, `leu brief.md`, `escreveu nomes.md`), raciocínio (`· pensando · ~19.4k`, atualizado no lugar), marcos de tentativa e de fim de turno e erros. A altura acompanha o terminal (até 18 linhas lado a lado; 3 a 8 empilhado, no Termux) e encolhe quando os detalhes estão abertos; a tecla `t` esconde/mostra.
+- **Notificações no desktop**: quando a tarefa termina, o Valete avisa — "♠ tarefa concluída" (com a tentativa e o tempo) ou "♥ tarefa parou" (motivo e `valete resume <id>`). Usa a biblioteca beeep, sem depender de comandos instalados: D-Bus no Linux, Central de Notificações no macOS, toast no Windows; onde não há serviço (Termux, SSH), segue em silêncio. Sair da TUI com q/Ctrl+C não avisa. Desligue com `--no-notify` ou `VALETE_NO_NOTIFY=1`.
 - **Contrato do agente**: novo evento opcional `EventTool` (descrição de uma ação em uma linha), emitido pelos adapters `claude` (ferramentas do Claude Code) e `agy` (steps de ferramenta, ex.: `run_command`); as três regras do contrato não mudam.
 
 ### Correções

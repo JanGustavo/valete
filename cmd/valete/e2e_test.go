@@ -47,9 +47,11 @@ func runCLI(t *testing.T, bin, dir string, env []string, args ...string) (string
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	if env != nil {
-		cmd.Env = env
+	if env == nil {
+		env = os.Environ()
 	}
+	// O binário real nunca abre notificação de desktop nos testes.
+	cmd.Env = append(env, "VALETE_NO_NOTIFY=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -100,6 +102,7 @@ func TestE2EBinaryFlowsAndExitCodes(t *testing.T) {
 			"PATH=" + mockDir + ":" + os.Getenv("PATH"),
 			"HOME=" + t.TempDir(),
 			"FAKE_AGY_STATE=" + scenarioDir,
+			"VALETE_NO_NOTIFY=1", // o binário real nunca abre notificação nos testes
 		}
 	}
 

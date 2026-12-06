@@ -9,11 +9,12 @@ O Valete NUNCA chama modelo: só roteia mensagens, guarda estado e mostra teleme
 - Um pacote = um objetivo. Máx. ~300 linhas por arquivo.
 - Depende de interfaces, nunca de implementações concretas.
 - Sem estado global. Sem init() com efeito colateral.
-- Stdlib primeiro. Dependências permitidas: cobra, bubbletea, lipgloss, fsnotify.
+- Stdlib primeiro. Dependências permitidas: cobra, bubbletea, lipgloss, fsnotify, beeep (notificações, só em internal/notify).
 - Todo pacote novo tem testes. `go vet ./... && go test -race ./...` deve passar.
 - Erros com contexto: fmt.Errorf("pacote: ação: %w", err).
 - Ao terminar: mostre o resultado dos comandos acima e liste os arquivos criados/alterados. Depois PARE e espere "próxima".
 - Testes NUNCA executam o agy real (gasta cota). Use Runner injetável e as fixtures.
+- Testes NUNCA abrem notificação real: cliDeps sem newNotifier = Nop; no pacote notify use NewDesktopWith.
 
 ## Estrutura (Fase 1 pronta e testada)
 cmd/valete/                 entrypoint cobra: run, status
@@ -27,6 +28,7 @@ internal/state/             state.json (tarefas, sessões, tentativas)
 internal/handoff/           brief.md e report.md
 internal/orchestrator/      máquina de estados e loop dev↔QA
 internal/tui/               painel Bubble Tea, tema baralho
+internal/notify/            avisos de desktop ao fim da tarefa (beeep; Notifier injetável)
 .agents/skills/             skills próprias do projeto (agy); .claude/skills/ tem links para elas (claude)
 
 ## Contrato do Agent (não alterar)

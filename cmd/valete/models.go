@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jangustavo/valete/internal/notify"
 	"os/exec"
 	"strings"
 	"text/tabwriter"
@@ -28,6 +29,7 @@ type cliDeps struct {
 	clipboardTools func() []string
 	lookPath       func(file string) (string, error)
 	runCmd         func(ctx context.Context, dir, name string, args ...string) (string, string, error)
+	newNotifier    func() notify.Notifier // nil (testes): sem notificações
 }
 
 func defaultDeps() cliDeps {
@@ -43,7 +45,8 @@ func defaultDeps() cliDeps {
 		clipboardTools: func() []string {
 			return clipboard.NewDefault().AvailableTools()
 		},
-		lookPath: exec.LookPath,
+		lookPath:    exec.LookPath,
+		newNotifier: notify.NewDesktop,
 		runCmd: func(ctx context.Context, dir, name string, args ...string) (string, string, error) {
 			cmd := exec.CommandContext(ctx, name, args...)
 			cmd.Dir = dir

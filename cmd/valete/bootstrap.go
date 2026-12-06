@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/jangustavo/valete/internal/notify"
 	"sync"
 
 	"github.com/jangustavo/valete/internal/agent"
@@ -199,6 +200,8 @@ func prepareExecution(
 	if err != nil {
 		return preparedExecution{}, err
 	}
+	notifier := deps.notifier(opts)
+	events = notify.Watch(ctx, events, notifier, notify.Task{Goal: opts.goal, TaskID: opts.resumeTaskID})
 
 	return preparedExecution{
 		dev:      dev,
@@ -207,7 +210,7 @@ func prepareExecution(
 		qaInfo:   buildRoleInfo(ctx, qa, qaRole, usageInfo.Quota),
 		orch:     o,
 		events:   events,
-		starter:  &tuiTaskStarter{o: o},
+		starter:  &tuiTaskStarter{o: o, notify: notifier},
 		warnings: warnings,
 	}, nil
 }

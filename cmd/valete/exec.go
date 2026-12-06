@@ -46,6 +46,7 @@ type execOptions struct {
 	skipPerms      bool
 	noDiff         bool
 	freshQA        bool
+	noNotify       bool
 }
 
 func runTaskExecution(cmd *cobra.Command, opts execOptions, deps cliDeps) error {

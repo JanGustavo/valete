@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/jangustavo/valete/internal/notify"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,6 +163,7 @@ func capLines(text string, limit int) string {
 
 type tuiTaskStarter struct {
 	o      *orchestrator.Orchestrator
+	notify notify.Notifier
 	mu     sync.Mutex
 	events []<-chan orchestrator.Event
 }
@@ -171,6 +173,7 @@ func (s *tuiTaskStarter) Start(ctx context.Context, goal string) (<-chan orchest
 	if err != nil {
 		return nil, err
 	}
+	ch = notify.Watch(ctx, ch, s.notify, notify.Task{Goal: goal})
 	s.mu.Lock()
 	s.events = append(s.events, ch)
 	s.mu.Unlock()
