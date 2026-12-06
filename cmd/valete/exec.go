@@ -152,16 +152,10 @@ func runWithTUI(
 	}
 
 	res, runErr := tui.Run(ctx, tui.Config{
-		DevName: devRole.name,
-		QAName:  qaRole.name,
-		DevInfo: agent.Info{
-			Model:  devRole.model,
-			Effort: firstNonEmpty(devRole.effort, agy.ModelEffort(devRole.model)),
-		},
-		QAInfo: agent.Info{
-			Model:  qaRole.model,
-			Effort: firstNonEmpty(qaRole.effort, agy.ModelEffort(qaRole.model)),
-		},
+		DevName:       devRole.name,
+		QAName:        qaRole.name,
+		DevInfo:       agent.Info{Model: devRole.model, Effort: roleEffort(devRole)},
+		QAInfo:        agent.Info{Model: qaRole.model, Effort: roleEffort(qaRole)},
 		Goal:          goal,
 		TaskID:        taskID,
 		Clipboard:     deps.newCopier(),
@@ -345,7 +339,7 @@ func mergeRoleOptions(cmd *cobra.Command, role string, opts execOptions, cfg con
 	}
 	if cmd.Flags().Changed(flagEffort) || (out.effort == "" && effortFlag != "") {
 		out.effort = effortFlag
-	} else if modelChanged && agy.ValidateModelEffort(out.model, out.effort) != nil {
+	} else if modelChanged && out.name == "agy" && agy.ValidateModelEffort(out.model, out.effort) != nil {
 		out.effort = ""
 	}
 	if len(opts.allow) > 0 {

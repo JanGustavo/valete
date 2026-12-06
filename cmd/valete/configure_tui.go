@@ -123,13 +123,18 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case stepDevAgent, stepQAAgent:
-		opts := []string{"agy", "fake"}
+		opts := agentChoices
 		m.handleListChoice(key, len(opts), func(idx int) {
 			if m.step == stepDevAgent {
 				m.devAgent = opts[idx]
 				if m.devAgent == "agy" {
 					m.step = stepDevModel
 					m.filter, m.textInput, m.cursor = "", m.devModel, 0
+				} else if m.devAgent == "claude" {
+					// Sem catálogo local: usa o modelo padrão e pergunta o esforço.
+					m.devModel = ""
+					m.step = stepDevEffort
+					m.cursor = 0
 				} else {
 					m.devModel, m.devEffort = "", ""
 					m.step = stepQAAgent
@@ -140,6 +145,10 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.qaAgent == "agy" {
 					m.step = stepQAModel
 					m.filter, m.textInput, m.cursor = "", "", 0
+				} else if m.qaAgent == "claude" {
+					m.qaModel = ""
+					m.step = stepQAEffort
+					m.cursor = 0
 				} else {
 					m.qaModel, m.qaEffort = "", ""
 					m.advanceToActivateOrConfirm()
@@ -269,7 +278,14 @@ func (m *configureModel) advanceToActivateOrConfirm() {
 	m.step = stepConfirm
 }
 
+// agentChoices são os agentes oferecidos no assistente; fake fica no
+// índice 1 para manter a ordem histórica.
+var agentChoices = []string{"agy", "fake", "claude"}
+
 func stepBackFromRole(agent, model string, modelStep, effortStep, agentStep cfgStep) cfgStep {
+	if agent == "claude" {
+		return effortStep
+	}
 	if agent != "agy" {
 		return agentStep
 	}
@@ -289,12 +305,18 @@ func (m *configureModel) prevStep() {
 		m.step = stepDevAgent
 	case stepDevEffort:
 		m.step = stepDevModel
+		if m.devAgent == "claude" {
+			m.step = stepDevAgent
+		}
 	case stepQAAgent:
 		m.step = stepBackFromRole(m.devAgent, m.devModel, stepDevModel, stepDevEffort, stepDevAgent)
 	case stepQAModel:
 		m.step = stepQAAgent
 	case stepQAEffort:
 		m.step = stepQAModel
+		if m.qaAgent == "claude" {
+			m.step = stepQAAgent
+		}
 	case stepActivate:
 		m.step = stepBackFromRole(m.qaAgent, m.qaModel, stepQAModel, stepQAEffort, stepQAAgent)
 	case stepConfirm:

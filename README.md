@@ -9,6 +9,7 @@ Quem fala com o modelo é um *adapter* de `internal/agent`.
 
 - Go 1.22+
 - Para a Fase 2: o CLI `agy` (Antigravity) no `PATH`, autenticado.
+- Para a Fase 3: o CLI `claude` (Claude Code) no `PATH`, autenticado (`claude` e `/login`).
 
 ## Build
 
@@ -86,7 +87,7 @@ valete first-use                      # abre o guia visual interativo de primeir
 valete configure                      # assistente interativo para criar/editar perfis (economico, desempenho...)
 valete profile [list|use|show|delete] # lista e alterna o perfil ativo em .valete/config.json
 valete context [show|init|reset-qa]   # contexto central (.valete/context.md) e memória do QA
-valete doctor                         # diagnostica agy, uso, modelos, permissões, clipboard, config e copilot
+valete doctor                         # diagnostica agy, claude, uso, modelos, permissões, clipboard, config e copilot
 valete models                         # lista modelos do agy com grupo e cota atual
 valete run --goal "criar parser"      # executa com agentes fake (padrão)
 valete run --goal "criar parser" --tui --copy
@@ -196,8 +197,8 @@ Flags principais de `run` (e `resume`):
 | Flag | Padrão | Descrição |
 | --- | --- | --- |
 | `--goal` | — | objetivo da tarefa (obrigatório em `run`) |
-| `--dev` / `--qa` | `fake` | agente de cada papel: `fake` ou `agy` |
-| `--dev-model` / `--qa-model` | — | ID do modelo do `agy` (validado contra `agy models`) |
+| `--dev` / `--qa` | `fake` | agente de cada papel: `fake`, `agy` ou `claude` |
+| `--dev-model` / `--qa-model` | — | `agy`: ID obrigatório (validado contra `agy models`); `claude`: alias ou ID opcional |
 | `--dev-effort` / `--qa-effort` | — | esforço (`low\|medium\|high\|xhigh\|max`) |
 | `--preset` / `--config` | — | seleciona preset ou caminho de `config.json` |
 | `--workdir` | diretório atual | onde os agentes executam e onde ficam `brief.md`/`report.md` |
@@ -209,14 +210,14 @@ Flags principais de `run` (e `resume`):
 | `--allow` | — | libera comando literal adicional no modo headless (repetível) |
 | `--no-diff` | `false` | não inclui o snapshot `git status`/`git diff` no `brief.md` |
 | `--skip-permissions` | `false` | opt-in inseguro para `--dangerously-skip-permissions` |
-| `--skip-model-check` | `false` | pula validação de modelo contra `agy models` |
+| `--skip-model-check` | `false` | pula validação de modelo contra `agy models` (só `agy`) |
 
 ### Códigos de saída
 
 - `0`: tarefa concluída (`COMPLETED`) ou comando de consulta bem-sucedido
 - `1`: tarefa terminou em `FAILED` ou erro interno de execução
 - `2`: erro de uso, flag inválida ou `.valete/config.json` inválido
-- `3`: agente indisponível (binário ausente, permissão headless negada, `doctor` reprovado)
+- `3`: agente indisponível (binário ausente, permissão headless negada, falha de login do `claude`, `doctor` reprovado)
 - `130`: execução interrompida (`SIGINT` / cancelamento)
 
 ### Aviso de cota e permissões
@@ -241,6 +242,50 @@ Por padrão, o adapter `agy` libera apenas comandos locais seguros:
   comandos de rede (`go get`, `go mod tidy`, `go install`). Prefira regras
   específicas como `--allow "go mod tidy"`.
 
+## Fase 3 — Claude Code (`claude`)
+
+O adapter `claude` roda um turno por chamada com
+`claude -p "<prompt>" --output-format stream-json --verbose`, retomando a
+sessão com `--resume <session-id>`. Os papéis podem misturar agentes:
+
+```sh
+# os dois papéis no Claude Code (modelo opcional; vazio usa o padrão do claude)
+valete run --dev claude --qa claude --dev-model opus --qa-model sonnet --goal "implementar o parser"
+
+# Dev no Claude Code, QA no Antigravity
+valete run --dev claude --qa agy --qa-model gemini-4-hydrogen-low --goal "implementar o parser"
+
+# perfil salvo
+valete configure --profile claude --dev claude --qa claude --dev-model opus --dev-effort high
+```
+
+- **Modelo e esforço**: `--dev-model`/`--qa-model` aceitam alias (`opus`,
+  `sonnet`, `haiku`) ou ID completo e são opcionais. O esforço vai em
+  `--effort` (`low|medium|high|xhigh|max`); não há sufixo no ID como no `agy`.
+  `fallback_model` do config vira `--fallback-model`.
+- **Permissões**: modo `acceptEdits` por padrão (`mode` no config aceita
+  `accept-edits`, `auto`, `plan`, `dont-ask` e `default`). Os mesmos comandos
+  locais liberados no `agy` viram `--allowedTools "Bash(go test *),…"`;
+  `--allow "go mod tidy"` vira `Bash(go mod tidy *)`. Regras já no formato do
+  Claude Code (`Bash(npm run *)`, `WebFetch`) passam sem mudança. Ações
+  negadas (`permission_denials`) param a tarefa com exit `3` e sugerem
+  `valete resume <task-id> --allow "<cmd>"`. `--skip-permissions` continua
+  opt-in explícito.
+- **Sandbox**: desligado por padrão (o sandbox do Claude Code bloqueia escrita
+  fora do projeto, como o cache do `go build`); ligue com `"sandbox": true` no
+  papel.
+- **Timeout**: cada turno tem limite de 15 minutos; o `timeout` do papel no
+  config substitui esse valor.
+- **Cota**: não há comando local de cota. O painel mostra as janelas `5h` e
+  `weekly` do último `rate_limit_event` recebido no stream (vazio antes do
+  primeiro turno). `valete models` continua listando só o `agy`.
+- **Slash commands e skills**: um `--goal` com `/nome` (ex.: `/design`,
+  `/frontend-design:frontend-design`) funciona. O Claude Code reconhece o
+  comando mesmo no meio do prompt montado pelo Valete e o executa pela
+  ferramenta `Skill`. Use o nome exato da lista do seu `claude`.
+- **Logs**: um arquivo por turno em `.valete/logs/` (`dev-…`/`qa-…`), visível
+  em `valete logs`.
+
 ## Documentação adicional
 
 - [docs/INVESTIGACAO.md](docs/INVESTIGACAO.md): revisão técnica (fluxo, modelos, Copilot CLI, usabilidade)
@@ -255,10 +300,16 @@ make check
 gofmt -l cmd internal && go vet ./... && go test -race ./...
 ```
 
-Nenhum teste executa o `agy` real: os adapters usam `Runner` injetável e as
-fixtures de `internal/agent/agy/testdata/`. A suíte de conformidade contra o
-`agy` real fica desligada por padrão porque gasta cota:
+Nenhum teste executa o `agy` ou o `claude` reais: os adapters usam `Runner`
+injetável e as fixtures reais de `internal/agent/agy/testdata/` e
+`internal/agent/claude/testdata/`. As suítes de conformidade contra os
+binários reais ficam desligadas por padrão porque gastam cota:
 
 ```sh
 VALETE_AGY_E2E=1 go test ./internal/agent/agy -run TestConformanceReal -v
+VALETE_CLAUDE_E2E=1 go test ./internal/agent/claude -run TestConformanceReal -v
 ```
+
+A conformidade real do `claude` roda num diretório temporário vazio, em modo
+`plan`, sem regras de Bash e sem repassar `VALETE_CLAUDE_E2E` ao processo
+filho (senão um `go test` rodado pelo agente dispararia o teste de novo).

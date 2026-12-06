@@ -10,6 +10,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/agent/claude"
 	"github.com/jangustavo/valete/internal/agent/fake"
 	"github.com/jangustavo/valete/internal/agent/registry"
 )
@@ -42,7 +43,7 @@ func buildAgent(opts roleOptions) (agent.Agent, error) {
 	return reg.New(opts.name)
 }
 
-// buildRegistry registra os adapters disponíveis: fake e agy.
+// buildRegistry registra os adapters disponíveis: fake, agy e claude.
 func buildRegistry(model, workDir, role, logDir string, allow []string, skipPermissions bool) (*registry.Registry, error) {
 	return buildRoleRegistry(roleOptions{
 		model:           model,
@@ -93,7 +94,47 @@ func buildRoleRegistry(opts roleOptions) (*registry.Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("registrar agentes: %w", err)
 	}
+
+	err = reg.Register("claude", func() (agent.Agent, error) {
+		return claude.New(claudeConfig(opts)), nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("registrar agentes: %w", err)
+	}
 	return reg, nil
+}
+
+// claudeConfig traduz as opções do papel para o adapter do Claude Code.
+// O timeout do papel (config "timeout") limita cada turno.
+func claudeConfig(opts roleOptions) claude.Config {
+	cfg := claude.DefaultConfig()
+	cfg.Model = opts.model
+	cfg.Effort = opts.effort
+	cfg.FallbackModel = opts.fallbackModel
+	cfg.WorkDir = opts.workDir
+	cfg.Role = opts.role
+	cfg.LogDir = opts.logDir
+	if opts.mode != "" {
+		cfg.Mode = opts.mode
+	}
+	if opts.sandbox != nil {
+		cfg.Sandbox = *opts.sandbox
+	}
+	if opts.printTimeout > 0 {
+		cfg.TurnTimeout = opts.printTimeout
+	}
+	cfg.AllowRules = append(cfg.AllowRules, opts.allow...)
+	cfg.SkipPermissions = opts.skipPermissions
+	return cfg
+}
+
+// roleEffort devolve o esforço exibido no painel: no agy o esforço pode
+// vir embutido no sufixo do ID do modelo; nos demais, só o configurado.
+func roleEffort(r roleOptions) string {
+	if r.name == "agy" {
+		return firstNonEmpty(r.effort, agy.ModelEffort(r.model))
+	}
+	return r.effort
 }
 
 // resolveTimeout garante que o timeout da tarefa nunca seja menor que o
@@ -110,7 +151,8 @@ func resolveTimeout(requested time.Duration, usesAgy bool) (time.Duration, bool)
 }
 
 // checkAgentFlags exige modelo quando o agy é escolhido: o ID do modelo
-// carrega o esforço e não há default embutido no adapter.
+// carrega o esforço e não há default embutido no adapter. O claude usa o
+// modelo padrão do Claude Code quando nenhum é informado.
 func checkAgentFlags(devName, devModel, qaName, qaModel string) error {
 	if devName == "agy" && strings.TrimSpace(devModel) == "" {
 		return fmt.Errorf("--dev-model é obrigatório quando --dev é agy")

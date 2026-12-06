@@ -35,6 +35,7 @@ func registerExecCompletions(cmd *cobra.Command, dir string, deps cliDeps) {
 func completeAgents(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 	candidates := []string{
 		"agy\tAntigravity CLI (modelos reais)",
+		"claude\tClaude Code CLI (modelos reais)",
 		"fake\tAgente simulado local (sem cota)",
 	}
 	return filterCompletionPrefix(candidates, toComplete), cobra.ShellCompDirectiveNoFileComp

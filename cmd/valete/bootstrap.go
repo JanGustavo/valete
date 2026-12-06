@@ -128,7 +128,7 @@ func buildRoleInfo(ctx context.Context, a agent.Agent, r roleOptions, sharedQuot
 	}
 	return agent.Info{
 		Model:  r.model,
-		Effort: firstNonEmpty(r.effort, agy.ModelEffort(r.model)),
+		Effort: roleEffort(r),
 		Quota:  append([]agent.QuotaLine(nil), sharedQuota...),
 	}
 }

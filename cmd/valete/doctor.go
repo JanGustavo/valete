@@ -34,7 +34,7 @@ func newDoctorCmd(dir string, deps cliDeps) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Verifica agy, autenticação, cota, permissões, clipboard, config e copilot",
+		Short: "Verifica agy, claude, autenticação, cota, permissões, clipboard, config e copilot",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := runDoctorChecks(cmd.Context(), dir, configPath, deps)
 			out := cmd.OutOrStdout()
@@ -83,10 +83,13 @@ func runDoctorChecks(ctx context.Context, dir, configPath string, deps cliDeps) 
 	}
 
 	agyPath, lookErr := deps.lookPath("agy")
-	if lookErr != nil {
+	switch {
+	case lookErr != nil && agyRequired(cfg):
 		ok = false
 		checks = append(checks, doctorCheck{Name: "agy", Status: "fail", Detail: "binário agy não encontrado no PATH"})
-	} else {
+	case lookErr != nil:
+		checks = append(checks, doctorCheck{Name: "agy", Status: "ok", Detail: "opcional (config usa só claude); não encontrado no PATH"})
+	default:
 		verOut, _, verErr := deps.runCmd(ctx, dir, "agy", "--version")
 		ver := strings.TrimSpace(verOut)
 		if verErr != nil || ver == "" {
@@ -126,6 +129,8 @@ func runDoctorChecks(ctx context.Context, dir, configPath string, deps cliDeps) 
 			checks = append(checks, doctorCheck{Name: "agy-permissions", Status: "ok", Detail: fmt.Sprintf("%d regra(s)/linha(s)", lines)})
 		}
 	}
+
+	checks = append(checks, checkClaude(ctx, dir, cfg, deps, &ok))
 
 	tools := deps.clipboardTools()
 	if len(tools) == 0 {
@@ -186,6 +191,9 @@ func summarizeModelsCheck(models []agy.ModelInfo, cfg config.Config, ok *bool) d
 		return doctorCheck{Name: "agy-models", Status: "fail", Detail: err.Error()}
 	}
 	for role, rc := range map[string]config.RoleConfig{"dev": dev, "qa": qa} {
+		if rc.Agent == "claude" {
+			continue // modelos do claude não constam em `agy models`
+		}
 		if rc.Model != "" && len(models) > 0 && !hasModel(models, rc.Model) {
 			*ok = false
 			return doctorCheck{

@@ -148,19 +148,19 @@ func TestRunAgyRequiresModel(t *testing.T) {
 }
 
 func TestRunUnknownAgent(t *testing.T) {
-	_, _, err := execute(t, t.TempDir(), "run", "--goal", "x", "--dev", "claude")
+	_, _, err := execute(t, t.TempDir(), "run", "--goal", "x", "--dev", "inexistente")
 	if err == nil || !strings.Contains(err.Error(), "não registrado") {
 		t.Fatalf("err = %v, quer agente não registrado", err)
 	}
 }
 
-func TestBuildRegistryHasFakeAndAgy(t *testing.T) {
+func TestBuildRegistryHasFakeAgyAndClaude(t *testing.T) {
 	reg, err := buildRegistry("gemini-4-hydrogen-low", t.TempDir(), "dev", t.TempDir(), nil, false)
 	if err != nil {
 		t.Fatalf("buildRegistry: %v", err)
 	}
 
-	for _, name := range []string{"fake", "agy"} {
+	for _, name := range []string{"fake", "agy", "claude"} {
 		a, err := reg.New(name)
 		if err != nil {
 			t.Fatalf("New(%s): %v", name, err)
