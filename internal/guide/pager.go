@@ -7,6 +7,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 type pagerModel struct {
@@ -29,8 +31,12 @@ func newPagerModel(md string) pagerModel {
 
 func (m *pagerModel) contentWidth() int {
 	w := m.width - 6
-	if w < 44 {
-		w = 44
+	if m.width < theme.NarrowWidth {
+		// Termux em retrato: sem margem lateral, cada coluna conta.
+		w = m.width - 2
+	}
+	if w < 20 {
+		w = 20
 	}
 	if w > 144 {
 		w = 144
@@ -128,8 +134,8 @@ func (m pagerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m pagerModel) View() string {
 	outerW := m.width
-	if outerW < 48 {
-		outerW = 48
+	if outerW <= 0 {
+		outerW = 96
 	}
 	contentW := m.contentWidth()
 
@@ -139,9 +145,10 @@ func (m pagerModel) View() string {
 	}
 
 	left := "♦ VALETE — GUIA DE PRIMEIRO USO ♣"
-	right := fmt.Sprintf("%d%%", pct)
-	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
-	header := h1Style.Width(outerW).Render(left + strings.Repeat(" ", gap) + right)
+	if outerW < theme.NarrowWidth {
+		left = "♦ guia de uso"
+	}
+	header := theme.Bar(outerW, left, fmt.Sprintf("%d%%", pct), h1Style)
 
 	page := m.pageSize()
 	end := m.offset + page
@@ -160,14 +167,14 @@ func (m pagerModel) View() string {
 		lipgloss.WithWhitespaceBackground(colorInk),
 	)
 
-	footerLeft := "  ↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair"
-	footerRight := fmt.Sprintf("largura %d cols  ", contentW)
-	fGap := max(2, outerW-lipgloss.Width(footerLeft)-lipgloss.Width(footerRight))
-	footer := lipgloss.NewStyle().
-		Background(colorCard).
-		Foreground(colorMuted).
-		Width(outerW).
-		Render(footerLeft + strings.Repeat(" ", fGap) + footerRight)
+	footerRight := ""
+	if outerW >= 100 {
+		footerRight = fmt.Sprintf("largura %d cols", contentW)
+	}
+	footer := theme.Bar(outerW, theme.Hint(outerW,
+		"↑/↓ ou j/k rolar • PgUp/PgDn página • g/G início/fim • q sair",
+		"↑↓ rolar • PgUp/PgDn • g/G • q sair"), footerRight,
+		lipgloss.NewStyle().Background(colorCard).Foreground(colorMuted))
 
 	full := lipgloss.NewStyle().
 		Background(colorInk).

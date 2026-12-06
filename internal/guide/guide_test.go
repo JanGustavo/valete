@@ -22,7 +22,7 @@ func TestRawGuideContainsCoreSections(t *testing.T) {
 
 func TestRenderFormatsMarkdownAcrossWidths(t *testing.T) {
 	raw := Raw()
-	for _, w := range []int{20, 80, 120} {
+	for _, w := range []int{38, 80, 120} {
 		out := Render(raw, w)
 		for _, want := range []string{"♦ Valete — Guia de Primeiro Uso ♣", "valete doctor", "COMPLETED"} {
 			if !strings.Contains(out, want) {

@@ -15,20 +15,12 @@ func (m homeModel) View() string {
 	if outerW <= 0 {
 		outerW = 96
 	}
-	cardW := min(104, max(48, outerW-6))
-	innerW := max(24, cardW-4)
+	cardW, padX, innerW := theme.CardLayout(outerW, 104)
 
 	// O nome e a versão já aparecem na carta do valete; a faixa só situa a tela.
 	left := "♦ central do projeto"
 	right := "♣"
-	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
-	header := lipgloss.NewStyle().
-		Background(cfgCard).
-		Foreground(cfgAccent).
-		Bold(true).
-		Padding(0, 1).
-		Width(outerW).
-		Render(left + strings.Repeat(" ", gap) + right)
+	header := theme.Bar(outerW, left, right, lipgloss.NewStyle().Background(cfgCard).Foreground(cfgAccent).Bold(true))
 
 	var body string
 	switch m.screen {
@@ -64,17 +56,12 @@ func (m homeModel) View() string {
 		BorderBackground(cfgInk).
 		Background(cfgCard).
 		Foreground(cfgCream).
-		Padding(m.cardPadY(), 2).
+		Padding(m.cardPadY(), padX).
 		Width(cardW).
 		Render(body)
 
 	centered := lipgloss.PlaceHorizontal(outerW, lipgloss.Center, card, lipgloss.WithWhitespaceBackground(cfgInk))
-	footer := lipgloss.NewStyle().
-		Background(cfgCard).
-		Foreground(cfgMuted).
-		Padding(0, 1).
-		Width(outerW).
-		Render(truncateText(m.footerHint(), max(20, outerW-2)))
+	footer := theme.Bar(outerW, theme.Hint(outerW, m.footerHints()...), "", lipgloss.NewStyle().Background(cfgCard).Foreground(cfgMuted))
 
 	return theme.Frame(m.width, m.height, header, centered, footer, cfgInk)
 }
@@ -96,10 +83,17 @@ func (m homeModel) renderMenuBody(innerW int) string {
 	if !m.compact() {
 		lines = append(lines, banner, "")
 	}
+	// Cada linha de estado ocupa uma linha só: em telas estreitas (Termux) o
+	// excesso é cortado em vez de quebrar e empurrar o menu para fora.
+	oneLine := lipgloss.NewStyle().MaxWidth(innerW)
+	saved := ""
+	if innerW >= theme.NarrowWidth {
+		saved = sp + lblSt.Render("(salvos: "+truncateText(m.snap.profilesLine, max(16, innerW-36))+")")
+	}
 	lines = append(lines,
-		lblSt.Render("Perfil ativo:")+sp+valSt.Render(m.snap.profileLabel)+sp+lblSt.Render("(salvos: "+truncateText(m.snap.profilesLine, max(16, innerW-36))+")"),
-		lblSt.Render("Memória QA:")+sp+lipgloss.NewStyle().Foreground(cfgGreen).Background(cfgCard).Render(m.snap.qaSession),
-		lblSt.Render("Tarefas:")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(fmt.Sprintf("%d registrada(s)", m.snap.totalTasks)),
+		oneLine.Render(lblSt.Render("Perfil ativo:")+sp+valSt.Render(m.snap.profileLabel)+saved),
+		oneLine.Render(lblSt.Render("Memória QA:")+sp+lipgloss.NewStyle().Foreground(cfgGreen).Background(cfgCard).Render(truncateText(m.snap.qaSession, max(4, innerW-12)))),
+		oneLine.Render(lblSt.Render("Tarefas:")+sp+lipgloss.NewStyle().Foreground(cfgCream).Background(cfgCard).Render(fmt.Sprintf("%d registrada(s)", m.snap.totalTasks))),
 		"",
 		titleSt.Render("O que deseja fazer?"),
 	)
@@ -121,6 +115,11 @@ func (m homeModel) renderContextBody(innerW int) string {
 		{handoff.ContextProject, "✦ Projeto (context.md)"},
 		{handoff.ContextDev, "♥ Dev (dev-context.md)"},
 		{handoff.ContextQA, "♠ QA (qa-context.md)"},
+	}
+	narrow := innerW < 64
+	if narrow {
+		// O nome do arquivo já aparece na linha "Arquivo:" logo abaixo.
+		tabLabels[0].title, tabLabels[1].title, tabLabels[2].title = "✦ Projeto", "♥ Dev", "♠ QA"
 	}
 
 	var tabs []string
@@ -160,7 +159,11 @@ func (m homeModel) renderContextBody(innerW int) string {
 	}
 
 	pathLine := lipgloss.NewStyle().Foreground(cfgMuted).Background(cfgCard).Render("Arquivo: " + truncateText(path, max(20, innerW-10)))
-	actions := lipgloss.NewStyle().Foreground(cfgGold).Background(cfgCard).Render("[a] adicionar regra   [r] refatorar/adicionar com IA   [e] abrir no $EDITOR   [x] resetar sessão QA")
+	actionText := "[a] adicionar regra   [r] refatorar/adicionar com IA   [e] abrir no $EDITOR   [x] resetar sessão QA"
+	if narrow {
+		actionText = "a regra · r IA · e editor · x zerar QA"
+	}
+	actions := lipgloss.NewStyle().Foreground(cfgGold).Background(cfgCard).Render(truncateText(actionText, innerW))
 
 	return strings.Join([]string{
 		tabBar,
@@ -168,7 +171,7 @@ func (m homeModel) renderContextBody(innerW int) string {
 		lipgloss.NewStyle().Foreground(cfgBorder).Background(cfgCard).Render(strings.Repeat("─", innerW)),
 		strings.Join(bodyLines, "\n"),
 		lipgloss.NewStyle().Foreground(cfgBorder).Background(cfgCard).Render(strings.Repeat("─", innerW)),
-		truncateText(actions, innerW),
+		actions,
 	}, "\n")
 }
 
@@ -206,16 +209,30 @@ func (m homeModel) renderProfilesBody(innerW int) string {
 	}, "\n")
 }
 
-func (m homeModel) footerHint() string {
+// footerHints devolve a dica de teclas de cada tela da mais completa para a
+// mais curta; theme.Hint escolhe a que cabe (a curta é para o Termux).
+func (m homeModel) footerHints() []string {
 	switch m.screen {
 	case hubScreenContext:
-		return "←/→ ou Tab alternar aba (Projeto/Dev/QA) • ↑/↓ rolar • a adicionar • r IA refatorar • e editor • Esc voltar"
+		return []string{
+			"←/→ ou Tab alternar aba (Projeto/Dev/QA) • ↑/↓ rolar • a adicionar • r IA refatorar • e editor • Esc voltar",
+			"←/→ aba • ↑/↓ rolar • a adicionar • r IA • e editor • Esc voltar",
+			"←→ aba • ↑↓ rolar • a r e • Esc",
+		}
 	case hubScreenProfiles:
-		return "↑/↓ navegar • Enter ativar perfil selecionado • n assistente de novo perfil • d remover • Esc voltar"
+		return []string{
+			"↑/↓ navegar • Enter ativar perfil selecionado • n assistente de novo perfil • d remover • Esc voltar",
+			"↑/↓ navegar • Enter ativar • n novo perfil • d remover • Esc voltar",
+			"↑↓ • Enter ativar • n novo • d • Esc",
+		}
 	case hubScreenGoalInput, hubScreenContextAdd, hubScreenContextAI:
-		return "Enter confirmar • Esc cancelar"
+		return []string{"Enter confirmar • Esc cancelar"}
 	default:
-		return "↑/↓ navegar • Enter selecionar • n nova tarefa • p perfis • c contextos • q sair"
+		return []string{
+			"↑/↓ navegar • Enter selecionar • n nova tarefa • p perfis • c contextos • q sair",
+			"↑/↓ navegar • Enter abrir • n nova • p perfis • c contextos • q sair",
+			"↑↓ • Enter • n nova • p • c • q sair",
+		}
 	}
 }
 

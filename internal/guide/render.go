@@ -90,8 +90,8 @@ func Raw() string {
 
 // Render converte Markdown simples em cartões estilizados adaptados à largura.
 func Render(md string, width int) string {
-	if width < 44 {
-		width = 44
+	if width < 20 {
+		width = 20
 	}
 
 	lines := strings.Split(strings.ReplaceAll(md, "\r\n", "\n"), "\n")
@@ -140,10 +140,7 @@ type sectionBlock struct {
 }
 
 func renderSectionCard(sec sectionBlock, totalW int) string {
-	innerW := totalW - 4
-	if innerW < 36 {
-		innerW = 36
-	}
+	innerW := max(16, totalW-4)
 	header := sectionTitleStyle.Render("◆ " + renderInlinePlain(sec.title))
 	rule := lipgloss.NewStyle().
 		Foreground(colorRed).

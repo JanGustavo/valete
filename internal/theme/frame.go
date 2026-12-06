@@ -32,3 +32,25 @@ func Frame(width, height int, header, body, footer string, bg lipgloss.TerminalC
 	area = lipgloss.Place(width, bodyH, lipgloss.Center, lipgloss.Top, area, ws)
 	return lipgloss.JoinVertical(lipgloss.Left, header, area, footer)
 }
+
+// NarrowWidth é a largura abaixo da qual as telas entram no modo estreito
+// (Termux em retrato, splits): cartões sem margem lateral e textos curtos.
+const NarrowWidth = 60
+
+// CardLayout calcula a largura de um cartão com borda arredondada para um
+// terminal de outerW colunas. cardW é o valor para Style.Width (conteúdo +
+// padding, sem a borda), padX o padding horizontal e innerW a largura útil
+// do conteúdo. Em telas estreitas o cartão ocupa a largura toda; nas largas
+// fica limitado a maxW para manter a medida de leitura.
+func CardLayout(outerW, maxW int) (cardW, padX, innerW int) {
+	if outerW <= 0 {
+		outerW = 96
+	}
+	if outerW < NarrowWidth {
+		cardW, padX = outerW-2, 1
+	} else {
+		cardW, padX = min(maxW, outerW-6), 2
+	}
+	cardW = max(cardW, 2*padX+8)
+	return cardW, padX, cardW - 2*padX
+}

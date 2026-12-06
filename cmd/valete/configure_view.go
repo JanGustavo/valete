@@ -31,26 +31,15 @@ func (m configureModel) View() string {
 	if outerW <= 0 {
 		outerW = 92
 	}
-	cardW := outerW - 6
-	if cardW < 48 {
-		cardW = 48
-	}
-	if cardW > 100 {
-		cardW = 100
-	}
+	cardW, padX, innerW := theme.CardLayout(outerW, 100)
 
 	left := "♦ VALETE — CONFIGURAÇÃO DE PERFIL ♣"
-	right := m.stepProgressLabel()
-	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
-	header := lipgloss.NewStyle().
-		Background(cfgCard).
-		Foreground(cfgAccent).
-		Bold(true).
-		Padding(0, 1).
-		Width(outerW).
-		Render(left + strings.Repeat(" ", gap) + right)
+	if outerW < theme.NarrowWidth {
+		left = "♦ configurar perfil"
+	}
+	header := theme.Bar(outerW, left, m.stepProgressLabel(), lipgloss.NewStyle().Background(cfgCard).Foreground(cfgAccent).Bold(true))
 
-	body := m.renderStepBody(cardW - 4)
+	body := m.renderStepBody(innerW)
 	if m.errMsg != "" {
 		body += "\n\n" + lipgloss.NewStyle().Foreground(cfgRedSoft).Background(cfgCard).Bold(true).Render("✕ "+m.errMsg)
 	}
@@ -61,17 +50,14 @@ func (m configureModel) View() string {
 		BorderBackground(cfgInk).
 		Background(cfgCard).
 		Foreground(cfgCream).
-		Padding(1, 2).
+		Padding(1, padX).
 		Width(cardW).
 		Render(body)
 
 	centered := lipgloss.PlaceHorizontal(outerW, lipgloss.Center, card, lipgloss.WithWhitespaceBackground(cfgInk))
-	footer := lipgloss.NewStyle().
-		Background(cfgCard).
-		Foreground(cfgMuted).
-		Padding(0, 1).
-		Width(outerW).
-		Render("↑/↓ selecionar • Enter confirmar • Ctrl+B voltar • Esc cancelar")
+	footer := theme.Bar(outerW, theme.Hint(outerW,
+		"↑/↓ selecionar • Enter confirmar • Ctrl+B voltar • Esc cancelar",
+		"↑↓ • Enter • Ctrl+B voltar • Esc"), "", lipgloss.NewStyle().Background(cfgCard).Foreground(cfgMuted))
 
 	return theme.Frame(m.width, m.height, header, centered, footer, cfgInk)
 }

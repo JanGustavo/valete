@@ -77,8 +77,7 @@ func (m Model) View() string {
 	}
 
 	header := m.renderHeader(outerW, scrollHint)
-	helpText := m.footerHelp(scrollHint != "")
-	footer := helpStyle.Width(outerW).Render(truncate(helpText, max(20, outerW-2)))
+	footer := theme.Bar(outerW, theme.Hint(outerW, m.footerHelps(scrollHint != "")...), "", helpStyle)
 	if m.toast != "" {
 		footer = lipgloss.JoinVertical(lipgloss.Left, footer, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
 	}
@@ -206,23 +205,28 @@ func (m Model) renderHeader(outerW int, scrollHint string) string {
 	if m.booting {
 		statusLabel = "PREPARANDO"
 	}
+	narrow := outerW < theme.NarrowWidth
 	rightParts := []string{fmt.Sprintf("estado: %s", statusLabel)}
+	if narrow {
+		rightParts[0] = statusLabel
+	}
 	if m.attempt > 0 {
-		rightParts = append(rightParts, fmt.Sprintf("tentativa %d", m.attempt))
+		if narrow {
+			rightParts = append(rightParts, fmt.Sprintf("#%d", m.attempt))
+		} else {
+			rightParts = append(rightParts, fmt.Sprintf("tentativa %d", m.attempt))
+		}
 	}
 	if scrollHint != "" {
 		rightParts = append(rightParts, scrollHint)
 	}
 	rightParts = append(rightParts, formatDuration(m.elapsed()))
-	right := strings.Join(rightParts, "  •  ")
-
-	inner := outerW - 2
-	gap := inner - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 2 {
-		gap = 2
+	sep := "  •  "
+	if narrow {
+		left = "♦ VALETE"
+		sep = " · "
 	}
-	line := left + strings.Repeat(" ", gap) + right
-	return headerStyle.Width(outerW).Render(line)
+	return theme.Bar(outerW, left, strings.Join(rightParts, sep), headerStyle)
 }
 
 func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
@@ -350,21 +354,36 @@ func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
 	return lines
 }
 
-func (m Model) footerHelp(scrollable bool) string {
+// footerHelps devolve as dicas de teclas da mais completa para a mais curta;
+// theme.Hint escolhe a que cabe (a curta é para o Termux em retrato).
+func (m Model) footerHelps(scrollable bool) []string {
 	if m.inputActive {
-		return "Enter enviar prompt • Esc voltar ao painel • ↑/↓ rolar • Ctrl+C sair"
+		return []string{
+			"Enter enviar prompt • Esc voltar ao painel • ↑/↓ rolar • Ctrl+C sair",
+			"Enter enviar • Esc voltar • Ctrl+C sair",
+		}
 	}
-	scrollKey := ""
+	scrollKey, scrollShort := "", ""
 	if scrollable {
-		scrollKey = "↑/↓/PgUp/PgDn rolar • "
+		scrollKey, scrollShort = "↑/↓/PgUp/PgDn rolar • ", "↑↓ rolar • "
 	}
 	if m.finished {
 		if m.starter != nil {
-			return scrollKey + "i novo prompt • ←/→ carta • enter detalhes • y/Y copiar • q sair"
+			return []string{
+				scrollKey + "i novo prompt • ←/→ carta • enter detalhes • y/Y copiar • q sair",
+				scrollShort + "i novo • ←→ carta • enter • q sair",
+			}
 		}
-		return scrollKey + "←/→ carta • enter detalhes • y copiar carta • Y report • q sair"
+		return []string{
+			scrollKey + "←/→ carta • enter detalhes • y copiar carta • Y report • q sair",
+			scrollShort + "←→ carta • enter • y Y • q sair",
+		}
 	}
-	return scrollKey + "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair"
+	return []string{
+		scrollKey + "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair",
+		scrollKey + "←/→ carta • enter detalhes • a tudo • y/Y copiar • q sair",
+		scrollShort + "←→ carta • enter • a tudo • q sair",
+	}
 }
 
 func roleStyledWithText(text string) string {

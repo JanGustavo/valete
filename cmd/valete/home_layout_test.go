@@ -20,13 +20,13 @@ func layoutTestModel(w, h int) homeModel {
 // A central ocupa exatamente o terminal, com o rodapé na última linha, e o
 // menu inteiro continua visível em terminais baixos.
 func TestHomeFillsTerminalAndKeepsMenuVisible(t *testing.T) {
-	for _, size := range []struct{ w, h int }{{150, 40}, {80, 24}, {70, 18}} {
+	for _, size := range []struct{ w, h int }{{150, 40}, {80, 24}, {70, 18}, {45, 30}, {40, 15}} {
 		m := layoutTestModel(size.w, size.h)
 		lines := strings.Split(m.View(), "\n")
 		if len(lines) != size.h {
 			t.Fatalf("%dx%d: %d linhas", size.w, size.h, len(lines))
 		}
-		if !strings.Contains(lines[len(lines)-1], "navegar") {
+		if !strings.Contains(lines[len(lines)-1], "Enter") {
 			t.Fatalf("%dx%d: rodapé não está na última linha: %q", size.w, size.h, lines[len(lines)-1])
 		}
 		view := m.View()

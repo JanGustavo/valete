@@ -72,7 +72,7 @@ func Banner(info BannerInfo, opts BannerOptions) string {
 	}
 	text := []string{
 		"",
-		title.Render("Valete") + label.Render(versionSuffix(info.Version)+" "+dot+" "+tagline),
+		title.Render("Valete") + label.Render(versionSuffix(info.Version)+taglineSuffix(dot, tagline, opts.Width)),
 		label.Render("Dev "+heart+"  ") + value.Render(orDash(info.Dev)),
 		label.Render("QA  "+spade+"  ") + value.Render(orDash(info.QA)),
 		label.Render(orDash(info.Dir)),
@@ -148,4 +148,12 @@ func clip(lines []string, width int) []string {
 		out[i] = l
 	}
 	return out
+}
+
+// taglineSuffix some com o slogan em telas estreitas, onde ele seria cortado.
+func taglineSuffix(dot, tagline string, width int) string {
+	if width > 0 && width < NarrowWidth {
+		return ""
+	}
+	return " " + dot + " " + tagline
 }

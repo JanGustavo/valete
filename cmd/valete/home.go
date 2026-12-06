@@ -118,7 +118,7 @@ func (m homeModel) menuItems() []hubMenuItem {
 	items = append(items,
 		hubMenuItem{label: "▶ Iniciar nova tarefa agora", open: hubScreenGoalInput},
 		hubMenuItem{label: "≡ Contextos: Projeto, Dev ♥ e QA ♠", open: hubScreenContext},
-		hubMenuItem{label: "⇄ Perfis e modelos (alternar ativo • criar novo • excluir)", open: hubScreenProfiles},
+		hubMenuItem{label: "⇄ Perfis e modelos", open: hubScreenProfiles},
 		hubMenuItem{label: "? Guia rápido de uso", kind: hubActionGuide},
 		hubMenuItem{label: "✕ Sair", kind: hubActionQuit},
 	)
