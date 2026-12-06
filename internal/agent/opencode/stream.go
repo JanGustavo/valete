@@ -188,7 +188,13 @@ func (s *turnStream) handle(ev *wireEvent) bool {
 		return s.ensureInit()
 
 	case "reasoning":
-		return s.ensureInit()
+		if !s.ensureInit() {
+			return false
+		}
+		if ev.Part != nil && ev.Part.Text != "" {
+			return s.emit(agent.Event{Kind: agent.EventThinking, Text: ev.Part.Text})
+		}
+		return true
 
 	case "text":
 		if !s.ensureInit() {
@@ -364,7 +370,7 @@ func (a *Agent) permissionError(denials []deniedAction) error {
 			tools = appendUnique(tools, d.tool)
 		}
 	}
-	return &PermissionDeniedError{Tools: tools, Commands: commands, Rules: a.allowRules}
+	return &PermissionDeniedError{Tools: tools, Commands: commands, Rules: a.allowRulesSnapshot()}
 }
 
 func exitError(reqSessionID string, sawEvent bool, exitCode int, stderr string) error {

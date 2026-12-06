@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -9,7 +10,7 @@ import (
 )
 
 // maxLogLines limita o histórico do mini terminal de cada carta.
-const maxLogLines = 300
+const maxLogLines = 2000
 
 type logKind int
 
@@ -57,22 +58,39 @@ func (c *card) logTool(s string) { c.push(logLine{kind: logTool, text: s}) }
 func (c *card) logMark(s string) { c.push(logLine{kind: logMark, text: s}) }
 func (c *card) logErr(s string)  { c.push(logLine{kind: logError, text: "✗ " + s}) }
 
-// logThinking mostra o raciocínio em uma linha só, atualizada no lugar.
+// logThinking mostra a prévia numérica do raciocínio em uma linha só,
+// atualizada no lugar enquanto não houver texto de pensamento.
 func (c *card) logThinking(total int) {
 	text := "· pensando · ~" + compactCount(total)
 	if n := len(c.log); n > 0 && c.log[n-1].kind == logThinking {
-		c.log[n-1].text = text
-		return
+		if c.log[n-1].open {
+			return // já existe pensamento textual aberto; não sobrescreve
+		}
+		if strings.HasPrefix(c.log[n-1].text, "· pensando") {
+			c.log[n-1].text = text
+			return
+		}
 	}
 	c.push(logLine{kind: logThinking, text: text})
 }
 
-// renderLog desenha as últimas rows linhas do mini terminal em width
-// colunas, sobre um fundo mais escuro que a carta. Linhas longas quebram;
-// linhas em branco seguidas viram uma só.
-func (c *card) renderLog(width, rows int, emptyHint string) string {
-	if rows <= 0 || width <= 4 {
-		return ""
+// logThinkingText acrescenta trechos reais do raciocínio do agente no mini
+// terminal, mantendo o histórico completo para scroll.
+func (c *card) logThinkingText(s string) {
+	parts := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, p := range parts {
+		n := len(c.log)
+		if i == 0 && n > 0 && c.log[n-1].kind == logThinking && c.log[n-1].open {
+			c.log[n-1].text += p
+			continue
+		}
+		c.push(logLine{kind: logThinking, text: p, open: true})
+	}
+}
+
+func (c *card) wrappedLogLines(width int, emptyHint string) []string {
+	if width <= 4 {
+		return nil
 	}
 	bg := theme.CodeSurface
 	styles := map[logKind]lipgloss.Style{
@@ -112,8 +130,25 @@ func (c *card) renderLog(width, rows int, emptyHint string) string {
 	if len(out) == 0 && emptyHint != "" {
 		out = []string{styles[logMark].Render(truncate(emptyHint, inner))}
 	}
+	return out
+}
+
+// renderLog desenha rows linhas do mini terminal em width colunas, sobre um
+// fundo mais escuro que a carta. Quando logScrolled é false acompanha o fim;
+// caso contrário mostra a janela definida por logScroll.
+func (c *card) renderLog(width, rows int, emptyHint string) string {
+	if rows <= 0 || width <= 4 {
+		return ""
+	}
+	bg := theme.CodeSurface
+	out := c.wrappedLogLines(width, emptyHint)
 	if len(out) > rows {
-		out = out[len(out)-rows:]
+		maxStart := len(out) - rows
+		start := maxStart
+		if c.logScrolled {
+			start = min(max(0, c.logScroll), maxStart)
+		}
+		out = out[start : start+rows]
 	}
 	for len(out) < rows {
 		out = append(out, "")
@@ -123,6 +158,99 @@ func (c *card) renderLog(width, rows int, emptyHint string) string {
 		out[i] = pad.Render(l)
 	}
 	return theme.Fill(strings.Join(out, "\n"), 0, bg)
+}
+
+func (c *card) logScrollStatus(width, rows int) string {
+	if rows <= 0 || len(c.log) == 0 {
+		return ""
+	}
+	total := len(c.wrappedLogLines(width, ""))
+	if total <= rows {
+		return ""
+	}
+	maxStart := total - rows
+	if !c.logScrolled {
+		return fmt.Sprintf("↕ %d-%d/%d", maxStart+1, total, total)
+	}
+	start := min(max(0, c.logScroll), maxStart)
+	return fmt.Sprintf("↑ %d-%d/%d · End: fim", start+1, start+rows, total)
+}
+
+func (m Model) cardLogMetrics(c *card) (rows, total int) {
+	rows = m.logRows()
+	if rows <= 0 {
+		return 0, 0
+	}
+	_, _, cardW, _ := m.layoutWidths()
+	innerW := max(20, cardW-2)
+	return rows, len(c.wrappedLogLines(innerW, ""))
+}
+
+func (m Model) anyCardScrollable() bool {
+	rows := m.logRows()
+	if rows <= 0 {
+		return false
+	}
+	_, _, cardW, _ := m.layoutWidths()
+	innerW := max(20, cardW-2)
+	for _, c := range m.cards {
+		if len(c.wrappedLogLines(innerW, "")) > rows {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) scrollSelectedCard(delta int) bool {
+	if len(m.cards) == 0 {
+		return false
+	}
+	c := m.cards[m.cursor]
+	rows, total := m.cardLogMetrics(c)
+	maxStart := total - rows
+	if rows <= 0 || maxStart <= 0 {
+		c.logScrolled = false
+		c.logScroll = 0
+		return false
+	}
+	if !c.logScrolled {
+		if delta >= 0 {
+			return false
+		}
+		c.logScrolled = true
+		c.logScroll = max(0, maxStart+delta)
+		return true
+	}
+	next := c.logScroll + delta
+	if next >= maxStart {
+		c.logScrolled = false
+		c.logScroll = 0
+		return true
+	}
+	c.logScroll = max(0, next)
+	return true
+}
+
+func (m *Model) scrollSelectedCardTop() {
+	if len(m.cards) == 0 {
+		return
+	}
+	c := m.cards[m.cursor]
+	rows, total := m.cardLogMetrics(c)
+	if rows <= 0 || total <= rows {
+		return
+	}
+	c.logScrolled = true
+	c.logScroll = 0
+}
+
+func (m *Model) scrollSelectedCardBottom() {
+	if len(m.cards) == 0 {
+		return
+	}
+	c := m.cards[m.cursor]
+	c.logScrolled = false
+	c.logScroll = 0
 }
 
 // logEmptyHint diz o que vai aparecer no mini terminal antes do 1º turno.
@@ -148,6 +276,10 @@ func (m Model) logRows() int {
 	extra := 0
 	if m.booting {
 		extra += 4
+	}
+	if m.pendingPerm != nil {
+		_, totalW, _, _ := m.layoutWidths()
+		extra += m.permissionBoxHeight(totalW) + 1
 	}
 	if m.lastError != "" {
 		extra += 5

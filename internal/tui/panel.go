@@ -107,6 +107,8 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 	m.changes = ""
 	m.reportSummary = ""
 	m.pageScroll = 0
+	m.pendingPerm = nil
+	m.permCursor = 0
 	m.inputActive = false
 	m.inputText = textedit.Field{}
 	for _, c := range m.cards {
@@ -120,6 +122,8 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 		c.worked, c.runSince = 0, time.Time{}
 		c.lastOutput = ""
 		c.lastError = ""
+		c.logScroll = 0
+		c.logScrolled = false
 	}
 }
 

@@ -166,3 +166,63 @@ func TestPromptFieldMovesCursor(t *testing.T) {
 		t.Fatalf("campo = %q cursor %d, quer \"abc!\" no início", m.inputText.Text, m.inputText.Pos())
 	}
 }
+
+func TestCardInternalScrollAndThinkingAcrossStates(t *testing.T) {
+	m := newTestModel()
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 34})
+	m.apply(orchestrator.Event{Kind: orchestrator.EventAttempt, Attempt: 1})
+	m.apply(orchestrator.Event{Kind: orchestrator.EventTurn, Role: "dev"})
+
+	// Emite pensamento longo no início seguido de várias ações/linhas enquanto RUNNING.
+	m.apply(orchestrator.Event{Kind: orchestrator.EventThinking, Role: "dev", Text: "RACIOCINIO_INICIAL_TOPO\nsegunda linha de raciocinio"})
+	for i := 0; i < 40; i++ {
+		m.apply(orchestrator.Event{Kind: orchestrator.EventTool, Role: "dev", Text: "$ passo " + strings.Repeat("x", i%5)})
+	}
+	if strings.Contains(m.View(), "RACIOCINIO_INICIAL_TOPO") {
+		t.Fatal("com auto-follow no fim, topo do pensamento não deveria estar visível antes de rolar")
+	}
+
+	// Rola para o topo do card DEV ainda com estado RUNNING.
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyHome})
+	if !m.cards[0].logScrolled {
+		t.Fatal("Home deveria travar scroll no topo do card DEV")
+	}
+	viewTop := m.View()
+	if !strings.Contains(viewTop, "RACIOCINIO_INICIAL_TOPO") || !strings.Contains(viewTop, "↑ 1-") {
+		t.Fatalf("após Home em RUNNING deveria mostrar pensamento do topo e indicador ↑:\n%s", viewTop)
+	}
+
+	// Chegam novas linhas e o Dev muda para WAITING (turno vai para QA): posição do scroll no DEV continua congelada.
+	m.apply(orchestrator.Event{Kind: orchestrator.EventText, Role: "dev", Text: "linha nova no fim"})
+	m.apply(orchestrator.Event{Kind: orchestrator.EventTurn, Role: "qa"})
+	if !m.cards[0].logScrolled || !strings.Contains(m.View(), "RACIOCINIO_INICIAL_TOPO") {
+		t.Fatal("scroll do card DEV em WAITING deveria permanecer congelado no topo")
+	}
+
+	// Sobe/desce no card QA também (seleciona carta direita) e volta para DEV + End retoma auto-follow.
+	for i := 0; i < 30; i++ {
+		m.apply(orchestrator.Event{Kind: orchestrator.EventThinking, Role: "qa", Text: "QA_PENSA_TOPO\n"})
+		m.apply(orchestrator.Event{Kind: orchestrator.EventTool, Role: "qa", Text: "$ go test"})
+	}
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyRight})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyHome})
+	if !m.cards[1].logScrolled || !strings.Contains(m.View(), "QA_PENSA_TOPO") {
+		t.Fatal("deveria conseguir rolar o card do QA até o topo")
+	}
+
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyLeft})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyEnd})
+	if m.cards[0].logScrolled {
+		t.Fatal("End no card DEV deveria retomar auto-follow")
+	}
+	if !strings.Contains(m.View(), "linha nova no fim") {
+		t.Fatal("após End deveria mostrar última linha do DEV")
+	}
+
+	// Mesmo após COMPLETED, ↑/Home continua rolando o card.
+	m.apply(orchestrator.Event{Kind: orchestrator.EventState, Status: "COMPLETED"})
+	m, _ = update(t, m, tea.KeyMsg{Type: tea.KeyHome})
+	if !strings.Contains(m.View(), "RACIOCINIO_INICIAL_TOPO") {
+		t.Fatal("em COMPLETED deveria continuar rolando até o pensamento do topo")
+	}
+}

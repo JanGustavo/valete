@@ -346,3 +346,57 @@ func TestSplitCommandPreservesRedirects(t *testing.T) {
 		t.Fatalf("splitCommand = %#v", got)
 	}
 }
+
+func TestDynamicPermissionsAndToolCallRule(t *testing.T) {
+	a := New(Config{AllowRules: []string{"go test"}})
+	a.AddAllowRules("go mod tidy", "read_file(/etc/hosts)", "go mod tidy")
+
+	raw := a.settings()
+	var parsed struct {
+		Permissions struct {
+			Allow []string `json:"allow"`
+		} `json:"permissions"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		t.Fatalf("settings inválido %q: %v", raw, err)
+	}
+	want := []string{"command(go test)", "command(go mod tidy)", "read_file(/etc/hosts)"}
+	if len(parsed.Permissions.Allow) != len(want) {
+		t.Fatalf("Allow = %#v, quer %#v", parsed.Permissions.Allow, want)
+	}
+	for i := range want {
+		if parsed.Permissions.Allow[i] != want[i] {
+			t.Fatalf("Allow[%d] = %q, quer %q", i, parsed.Permissions.Allow[i], want[i])
+		}
+	}
+
+	a.EnableSkipPermissions()
+	args := a.args(agent.Request{Prompt: "x"})
+	if !strings.Contains(strings.Join(args, " "), "--dangerously-skip-permissions") {
+		t.Fatalf("EnableSkipPermissions não ativou flag: %q", args)
+	}
+}
+
+func TestThinkingStepEmitsEventThinking(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"event":"init","conversation_id":"c1","init":{"model":"gemini-4"}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":1,"state":"ACTIVE","step_type":"thought","text_delta":"analisando requisitos"}}`,
+		`{"event":"step_update","step_update":{"conversation_id":"c1","step_index":2,"state":"ACTIVE","step_type":"agent_response","text_delta":"pronto"}}`,
+		`{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","response":"pronto"}}`,
+	}, "\n")
+
+	a := New(Config{Runner: &fakeRunner{stdout: io.NopCloser(strings.NewReader(stream))}})
+	ch, err := a.Send(context.Background(), agent.Request{Prompt: "oi"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	var thinkings []string
+	for _, ev := range collect(t, ch) {
+		if ev.Kind == agent.EventThinking {
+			thinkings = append(thinkings, ev.Text)
+		}
+	}
+	if len(thinkings) != 1 || thinkings[0] != "analisando requisitos" {
+		t.Fatalf("EventThinking = %#v, quer [analisando requisitos]", thinkings)
+	}
+}

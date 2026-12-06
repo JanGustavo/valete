@@ -53,6 +53,7 @@ type Orchestrator struct {
 	Meta                TaskMeta
 	DiffSnapshot        func(ctx context.Context) string
 	DisablePersistentQA bool
+	OnPermissionGrant   func(ctx context.Context, role string, rules []string, decision PermissionDecision) error
 }
 
 // Run inicia uma nova tarefa e devolve o canal de eventos para a UI.
@@ -188,7 +189,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 		devCtx := composePromptContext(projectCtx, "## Contexto específico do Dev (.valete/dev-context.md)", o.readRoleContext(runCtx, "dev"))
 		qaCtx := composePromptContext(projectCtx, "## Contexto específico do QA (.valete/qa-context.md)", o.readRoleContext(runCtx, "qa"))
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		dev := o.runTurn(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, devCtx), &task.DevSession, task.ID, ch)
+		dev := o.runTurnWithPermissions(runCtx, persist, &task, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, devCtx), &task.DevSession, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -233,7 +234,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
 		continuedQA := task.QASession != ""
-		qa := o.runTurn(runCtx, o.QA, "qa", qaPromptWithContext(task, qaCtx, continuedQA), &task.QASession, task.ID, ch)
+		qa := o.runTurnWithPermissions(runCtx, persist, &task, o.QA, "qa", qaPromptWithContext(task, qaCtx, continuedQA), &task.QASession, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -381,6 +382,8 @@ func (o *Orchestrator) runAgent(ctx context.Context, a agent.Agent, role, prompt
 				emitProgress(ctx, ch, taskID, role, ev.Usage)
 			case agent.EventTool:
 				emit(ctx, ch, Event{Kind: EventTool, TaskID: taskID, Role: role, Text: ev.Text})
+			case agent.EventThinking:
+				emit(ctx, ch, Event{Kind: EventThinking, TaskID: taskID, Role: role, Text: ev.Text})
 			case agent.EventResult:
 				if ev.Usage != nil {
 					out.usage = ev.Usage

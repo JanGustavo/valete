@@ -54,9 +54,12 @@ const (
 	// EventTool descreve, em Text, uma ação do agente (comando, leitura ou
 	// escrita de arquivo, busca) para a UI acompanhar o trabalho. Opcional:
 	// adapters que não sabem detalhar ações simplesmente não o emitem.
-	EventTool   EventKind = "tool"
-	EventResult EventKind = "result"
-	EventError  EventKind = "error"
+	EventTool EventKind = "tool"
+	// EventThinking traz, em Text, trechos do raciocínio do agente enquanto
+	// pensa. Opcional: adapters ou modelos sem raciocínio exposto não emitem.
+	EventThinking EventKind = "thinking"
+	EventResult   EventKind = "result"
+	EventError    EventKind = "error"
 )
 
 // Event é uma mensagem emitida pelo agente durante Send.

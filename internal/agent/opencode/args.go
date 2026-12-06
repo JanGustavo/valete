@@ -162,7 +162,7 @@ func (a *Agent) argsAndEnv(req agent.Request, major int) ([]string, []string, er
 	}
 
 	var env []string
-	autoApprove := a.skipPermissions || mode == "auto"
+	autoApprove := a.skipPermissionsEnabled() || mode == "auto"
 	if autoApprove {
 		if major >= 2 {
 			args = append(args, "--auto")
@@ -170,7 +170,7 @@ func (a *Agent) argsAndEnv(req agent.Request, major int) ([]string, []string, er
 			env = append(env, `OPENCODE_CONFIG_CONTENT={"permission":{"*":"allow","bash":"allow","edit":"allow"}}`)
 		}
 	} else {
-		rules := append([]string(nil), a.allowRules...)
+		rules := a.allowRulesSnapshot()
 		if mode != "plan" {
 			rules = append(rules, readConfiguredBashAllows(a.directory(req))...)
 		}

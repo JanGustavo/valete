@@ -77,7 +77,7 @@ func (m Model) View() string {
 	}
 
 	header := m.renderHeader(outerW, scrollHint)
-	footer := theme.Bar(outerW, theme.Hint(outerW, m.footerHelps(scrollHint != "")...), "", helpStyle)
+	footer := theme.Bar(outerW, theme.Hint(outerW, m.footerHelps(scrollHint != "" || m.anyCardScrollable())...), "", helpStyle)
 	if m.toast != "" {
 		footer = lipgloss.JoinVertical(lipgloss.Left, footer, toastStyle.Width(outerW).Render("  "+truncate(m.toast, max(20, outerW-4))))
 	}
@@ -111,7 +111,11 @@ func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) strin
 		row = lipgloss.JoinHorizontal(lipgloss.Top, renderedCards[0], spacer, renderedCards[1])
 	}
 
-	sections := []string{row}
+	var sections []string
+	if m.pendingPerm != nil {
+		sections = append(sections, m.renderPermissionBox(totalW), "")
+	}
+	sections = append(sections, row)
 	if m.booting {
 		bootBox := lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -268,7 +272,16 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	if rows := m.logRows(); rows > 0 {
 		fmt.Fprintf(&b, "%s\n", c.renderLog(innerW, rows, logEmptyHint(c.role)))
 	}
-	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
+	detLabel := lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker + " detalhes")
+	if rows := m.logRows(); rows > 0 {
+		if status := c.logScrollStatus(innerW, rows); status != "" {
+			gap := innerW - lipgloss.Width(detLabel) - lipgloss.Width(status)
+			if gap >= 2 {
+				detLabel += surfPad(gap) + lipgloss.NewStyle().Foreground(colorMuted).Background(colorSurface).Render(status)
+			}
+		}
+	}
+	fmt.Fprintf(&b, "%s", detLabel)
 
 	if c.expanded {
 		divider := lipgloss.NewStyle().Foreground(colorBorder).Background(colorSurface).Render(strings.Repeat("─", max(10, innerW)))
@@ -374,6 +387,12 @@ func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
 // footerHelps devolve as dicas de teclas da mais completa para a mais curta;
 // theme.Hint escolhe a que cabe (a curta é para o Termux em retrato).
 func (m Model) footerHelps(scrollable bool) []string {
+	if m.pendingPerm != nil {
+		return []string{
+			"Clique ou ←/→ + Enter decidir • 1 permitir • 2 sempre • 3 recusar • ↑/↓ rolar card",
+			"Clique/Enter decidir • 1 permitir • 3 recusar • ↑↓ rolar",
+		}
+	}
 	if m.inputActive {
 		return []string{
 			"Enter enviar prompt • Esc voltar ao painel • ↑/↓ rolar • Ctrl+C sair",

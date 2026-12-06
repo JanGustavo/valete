@@ -92,7 +92,7 @@ func (a *Agent) args(req agent.Request) []string {
 	if a.mode != "" {
 		args = append(args, "--mode", a.mode)
 	}
-	if a.skipPermissions {
+	if a.skipPermissionsEnabled() {
 		args = append(args, "--dangerously-skip-permissions")
 	}
 	if settings := a.settings(); settings != "" {
@@ -104,10 +104,11 @@ func (a *Agent) args(req agent.Request) []string {
 	return args
 }
 
-// settings monta o JSON de permissões do turno. As regras são literais e o
-// adapter as embrulha em command(...), formato aceito pelo agy.
+// settings monta o JSON de permissões do turno. Regras literais são
+// embrulhadas em command(...); regras já no formato ferramenta(...) passam como estão.
 func (a *Agent) settings() string {
-	if len(a.allowRules) == 0 {
+	rules := a.allowRulesSnapshot()
+	if len(rules) == 0 {
 		return ""
 	}
 
@@ -117,10 +118,14 @@ func (a *Agent) settings() string {
 	payload := struct {
 		Permissions permissions `json:"permissions"`
 	}{}
-	payload.Permissions.Allow = make([]string, 0, len(a.allowRules))
-	for _, rule := range a.allowRules {
+	payload.Permissions.Allow = make([]string, 0, len(rules))
+	for _, rule := range rules {
 		rule = strings.TrimSpace(rule)
 		if rule == "" {
+			continue
+		}
+		if isToolCallRule(rule) {
+			payload.Permissions.Allow = append(payload.Permissions.Allow, rule)
 			continue
 		}
 		payload.Permissions.Allow = append(payload.Permissions.Allow, "command("+rule+")")
@@ -134,6 +139,14 @@ func (a *Agent) settings() string {
 		return ""
 	}
 	return string(raw)
+}
+
+func isToolCallRule(rule string) bool {
+	open := strings.IndexByte(rule, '(')
+	if open <= 0 || !strings.HasSuffix(rule, ")") {
+		return false
+	}
+	return !strings.ContainsAny(rule[:open], " \t")
 }
 
 func (a *Agent) directory(req agent.Request) string {

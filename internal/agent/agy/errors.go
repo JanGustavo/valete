@@ -259,16 +259,17 @@ func (a *Agent) permissionDeniedError(res *wireResult, stderr string, commands [
 	if len(commands) == 0 {
 		commands = nil
 	}
+	rules := a.allowRulesSnapshot()
 	if len(actions) > 0 || (len(commands) > 0 && strings.TrimSpace(res.Response) == "") {
 		return &PermissionDeniedError{
 			Actions:  actions,
 			Commands: commands,
-			Rules:    a.allowRules,
+			Rules:    rules,
 			Stderr:   stderr,
 		}
 	}
 	if strings.TrimSpace(res.Response) == "" && strings.Contains(stderr, "headless mode cannot prompt") {
-		return &PermissionDeniedError{Commands: commands, Rules: a.allowRules, Stderr: stderr}
+		return &PermissionDeniedError{Commands: commands, Rules: rules, Stderr: stderr}
 	}
 	return nil
 }

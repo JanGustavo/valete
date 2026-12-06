@@ -190,6 +190,9 @@ func prepareExecution(
 			QAModel:  qaRole.model,
 		},
 	}
+	if opts.useTUI {
+		o.OnPermissionGrant = newPermissionGranter(opts, dev, qa)
+	}
 
 	var events <-chan orchestrator.Event
 	if opts.resumeTaskID != "" {

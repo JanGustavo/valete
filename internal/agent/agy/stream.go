@@ -179,6 +179,18 @@ func (a *Agent) stream(ctx context.Context, req agent.Request, stdout io.ReadClo
 				}) {
 					return
 				}
+			} else if lowerType := strings.ToLower(step.StepType); step.TextDelta != "" &&
+				(strings.Contains(lowerType, "think") || strings.Contains(lowerType, "thought")) {
+				if !ensureInit() {
+					return
+				}
+				if !emit(ctx, ch, agent.Event{
+					Kind:      agent.EventThinking,
+					SessionID: sessionID,
+					Text:      step.TextDelta,
+				}) {
+					return
+				}
 			}
 			if step.State == "DONE" && step.Usage != nil {
 				if !ensureInit() {

@@ -141,3 +141,35 @@ func TestSkipPermissionsAndSandboxArgs(t *testing.T) {
 		t.Fatalf("modo plan ausente: %v", runner.args)
 	}
 }
+
+func TestDynamicPermissionsAndThinking(t *testing.T) {
+	stream := strings.Join([]string{
+		`{"type":"system","subtype":"init","session_id":"s1"}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":"planejando passos"}]},"session_id":"s1"}`,
+		`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"feito"}]},"session_id":"s1"}`,
+		`{"type":"result","subtype":"success","result":"feito","session_id":"s1"}`,
+	}, "\n")
+
+	runner := &fakeRunner{stdout: io.NopCloser(strings.NewReader(stream))}
+	a := newTestAgent(runner, func(c *Config) { c.AllowRules = []string{"go test"} })
+	a.AddAllowRules("npm run preview")
+	a.EnableSkipPermissions()
+
+	events := send(t, a, agent.Request{Prompt: "x"})
+	if !hasArg(runner.args, "--dangerously-skip-permissions") {
+		t.Fatalf("EnableSkipPermissions ausente: %v", runner.args)
+	}
+	if !hasArgPair(runner.args, "--allowedTools", "Bash(go test *),Bash(npm run preview *)") {
+		t.Fatalf("AddAllowRules ausente em --allowedTools: %v", runner.args)
+	}
+
+	var thinkings []string
+	for _, ev := range events {
+		if ev.Kind == agent.EventThinking {
+			thinkings = append(thinkings, ev.Text)
+		}
+	}
+	if len(thinkings) != 1 || thinkings[0] != "planejando passos" {
+		t.Fatalf("EventThinking = %#v, quer [planejando passos]", thinkings)
+	}
+}

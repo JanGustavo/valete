@@ -189,6 +189,10 @@ func (s *turnStream) handle(ev *wireEvent) bool {
 						return false
 					}
 				}
+			case "thinking":
+				if c.Thinking != "" && !s.emit(agent.Event{Kind: agent.EventThinking, Text: c.Thinking}) {
+					return false
+				}
 			case "text":
 				if c.Text != "" && !s.emit(agent.Event{Kind: agent.EventText, Text: c.Text}) {
 					return false
@@ -285,7 +289,7 @@ func (a *Agent) permissionError(denials []wireDenial) error {
 			tools = appendUnique(tools, name)
 		}
 	}
-	return &PermissionDeniedError{Tools: tools, Commands: commands, Rules: a.allowRules}
+	return &PermissionDeniedError{Tools: tools, Commands: commands, Rules: a.allowRulesSnapshot()}
 }
 
 // exitError classifica uma saída sem result.

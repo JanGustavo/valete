@@ -1,6 +1,7 @@
 package opencode
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -204,3 +205,40 @@ func New(cfg Config) *Agent {
 
 // Name implementa agent.Agent.
 func (a *Agent) Name() string { return "opencode" }
+
+// AddAllowRules acrescenta regras de permissão em tempo de execução.
+func (a *Agent) AddAllowRules(rules ...string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	seen := make(map[string]bool, len(a.allowRules)+len(rules))
+	for _, r := range a.allowRules {
+		seen[r] = true
+	}
+	for _, r := range rules {
+		r = strings.TrimSpace(r)
+		if r == "" || seen[r] {
+			continue
+		}
+		seen[r] = true
+		a.allowRules = append(a.allowRules, r)
+	}
+}
+
+// EnableSkipPermissions libera todas as permissões em tempo de execução.
+func (a *Agent) EnableSkipPermissions() {
+	a.mu.Lock()
+	a.skipPermissions = true
+	a.mu.Unlock()
+}
+
+func (a *Agent) allowRulesSnapshot() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.allowRules...)
+}
+
+func (a *Agent) skipPermissionsEnabled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.skipPermissions
+}

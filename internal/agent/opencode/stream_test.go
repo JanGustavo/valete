@@ -124,6 +124,15 @@ func TestStreamThinkingFixture(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 	events := collectEvents(t, ch)
+	var thinkings []string
+	for _, ev := range events {
+		if ev.Kind == agent.EventThinking {
+			thinkings = append(thinkings, ev.Text)
+		}
+	}
+	if len(thinkings) != 1 || !strings.Contains(thinkings[0], "17 * 23") {
+		t.Fatalf("esperava EventThinking com raciocínio, obtive %#v", thinkings)
+	}
 	res := events[len(events)-1]
 	if res.Kind != agent.EventResult || res.Text != "391" {
 		t.Fatalf("result inesperado: %+v", res)
@@ -222,4 +231,27 @@ func TestStreamBinaryNotFoundAndTimeout(t *testing.T) {
 			t.Fatalf("turno ativo não deveria expirar: %+v", last)
 		}
 	})
+}
+
+func TestDynamicPermissions(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a := newTestAgent(&fakeRunner{}, func(c *Config) { c.AllowRules = []string{"go test"} })
+	a.AddAllowRules("npm run preview", "npm run preview")
+
+	_, env, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+	if err != nil {
+		t.Fatalf("argsAndEnv: %v", err)
+	}
+	if !strings.Contains(env[0], `"npm run preview":"allow"`) {
+		t.Fatalf("regra dinâmica ausente: %v", env)
+	}
+
+	a.EnableSkipPermissions()
+	args, env2, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+	if err != nil {
+		t.Fatalf("argsAndEnv skip: %v", err)
+	}
+	if !strings.Contains(strings.Join(args, " "), "--auto") || len(env2) != 0 {
+		t.Fatalf("EnableSkipPermissions não ativou --auto: args=%q env=%q", args, env2)
+	}
 }

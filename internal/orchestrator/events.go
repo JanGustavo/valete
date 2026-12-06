@@ -32,19 +32,25 @@ const (
 	// EventTool traz, em Text, uma ação do agente do papel (comando, arquivo
 	// lido ou escrito) para o mini terminal da UI.
 	EventTool EventKind = "tool"
+	// EventThinking traz, em Text, trechos do raciocínio do agente do papel.
+	EventThinking EventKind = "thinking"
+	// EventPermission solicita ao usuário da TUI aprovação para liberar uma
+	// ação negada em modo headless e retomar o turno na mesma sessão.
+	EventPermission EventKind = "permission"
 )
 
 // Event é uma atualização do orquestrador para a UI.
 type Event struct {
-	Kind    EventKind
-	TaskID  string
-	Role    string
-	Status  state.Status
-	Attempt int
-	Text    string
-	Usage   *agent.Usage
-	Info    *agent.Info
-	Err     error
+	Kind       EventKind
+	TaskID     string
+	Role       string
+	Status     state.Status
+	Attempt    int
+	Text       string
+	Usage      *agent.Usage
+	Info       *agent.Info
+	Permission *PermissionRequest
+	Err        error
 }
 
 // emit entrega ev, desistindo se o ctx for cancelado para não travar o loop

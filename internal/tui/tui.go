@@ -87,22 +87,24 @@ type Result struct {
 
 // card é uma "carta" de agente no painel.
 type card struct {
-	role       string
-	name       string
-	suit       string
-	info       agent.Info
-	status     state.Status
-	goal       string
-	attempts   int
-	tokens     agent.Usage
-	live       agent.Usage   // prévia do turno em andamento (EventProgress)
-	log        []logLine     // mini terminal: texto, ações e marcos do agente
-	worked     time.Duration // tempo somado dos turnos já encerrados
-	runSince   time.Time     // início do turno em andamento (zero: parado)
-	notes      []string
-	lastOutput string
-	lastError  string
-	expanded   bool
+	role        string
+	name        string
+	suit        string
+	info        agent.Info
+	status      state.Status
+	goal        string
+	attempts    int
+	tokens      agent.Usage
+	live        agent.Usage   // prévia do turno em andamento (EventProgress)
+	log         []logLine     // mini terminal: texto, ações e marcos do agente
+	worked      time.Duration // tempo somado dos turnos já encerrados
+	runSince    time.Time     // início do turno em andamento (zero: parado)
+	notes       []string
+	lastOutput  string
+	lastError   string
+	expanded    bool
+	logScroll   int
+	logScrolled bool
 }
 
 // Model é o modelo Bubble Tea do painel.
@@ -131,6 +133,8 @@ type Model struct {
 	changes       string
 	reportSummary string
 	pageScroll    int
+	pendingPerm   *orchestrator.PermissionRequest
+	permCursor    int
 	inputActive   bool
 	inputText     textedit.Field
 	toast         string
@@ -204,14 +208,28 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollBy(0)
 		return m, nil
 	case tea.MouseMsg:
+		if m.pendingPerm != nil {
+			return m.handlePermissionMouse(msg)
+		}
 		switch msg.Button {
 		case tea.MouseButtonWheelUp:
-			m.scrollBy(-3)
+			if m.pageScroll > 0 {
+				m.scrollBy(-3)
+			} else {
+				m.scrollSelectedCard(-3)
+			}
 		case tea.MouseButtonWheelDown:
-			m.scrollBy(3)
+			if m.pageScroll == 0 && m.cards[m.cursor].logScrolled {
+				m.scrollSelectedCard(3)
+			} else {
+				m.scrollBy(3)
+			}
 		}
 		return m, nil
 	case tea.KeyMsg:
+		if m.pendingPerm != nil {
+			return m.handlePermissionKey(msg)
+		}
 		if m.inputActive {
 			return m.handlePromptKey(msg)
 		}
@@ -223,17 +241,49 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "right", "l", "tab":
 			m.cursor = (m.cursor + 1) % len(m.cards)
 		case "up", "k":
-			m.scrollBy(-1)
+			if m.pageScroll > 0 {
+				m.scrollBy(-1)
+			} else {
+				m.scrollSelectedCard(-1)
+			}
 		case "down", "j":
-			m.scrollBy(1)
+			if m.pageScroll == 0 && m.cards[m.cursor].logScrolled {
+				m.scrollSelectedCard(1)
+			} else {
+				m.scrollBy(1)
+			}
 		case "pgup", "ctrl+u":
-			m.scrollBy(-m.viewportStep())
+			if m.pageScroll > 0 {
+				m.scrollBy(-m.viewportStep())
+			} else {
+				m.scrollSelectedCard(-max(1, m.logRows()-1))
+			}
 		case "pgdown", "ctrl+d":
-			m.scrollBy(m.viewportStep())
+			if m.pageScroll == 0 && m.cards[m.cursor].logScrolled {
+				m.scrollSelectedCard(max(1, m.logRows()-1))
+			} else {
+				m.scrollBy(m.viewportStep())
+			}
 		case "home", "g":
-			m.pageScroll = 0
+			if m.pageScroll > 0 {
+				m.pageScroll = 0
+			} else {
+				m.scrollSelectedCardTop()
+			}
 		case "end", "G":
-			m.scrollToBottom()
+			if m.pageScroll == 0 && m.cards[m.cursor].logScrolled {
+				m.scrollSelectedCardBottom()
+			} else {
+				m.scrollToBottom()
+			}
+		case "[", "ctrl+up":
+			m.scrollSelectedCard(-3)
+		case "]", "ctrl+down":
+			m.scrollSelectedCard(3)
+		case "shift+up":
+			m.scrollBy(-3)
+		case "shift+down":
+			m.scrollBy(3)
 		case "enter":
 			m.cards[m.cursor].expanded = !m.cards[m.cursor].expanded
 			m.scrollBy(0)
@@ -287,6 +337,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitForEvent(m.events)
 	case eventMsg:
 		m.apply(msg.ev)
+		if msg.ev.Kind == orchestrator.EventPermission && msg.ev.Permission != nil {
+			return m, tea.Batch(tea.EnableMouseCellMotion, waitForEvent(m.events))
+		}
 		return m, waitForEvent(m.events)
 	case eventsClosedMsg:
 		m.finished = true
@@ -489,6 +542,11 @@ func (m *Model) apply(ev orchestrator.Event) {
 		if c := m.cardFor(ev.Role); c != nil {
 			c.logTool(ev.Text)
 		}
+	case orchestrator.EventThinking:
+		if c := m.cardFor(ev.Role); c != nil {
+			c.status = state.StatusRunning
+			c.logThinkingText(ev.Text)
+		}
 	case orchestrator.EventInfo:
 		if c := m.cardFor(ev.Role); c != nil && ev.Info != nil {
 			c.info = mergeInfo(c.info, *ev.Info)
@@ -522,6 +580,15 @@ func (m *Model) apply(ev orchestrator.Event) {
 	case orchestrator.EventError:
 		if ev.Err != nil {
 			m.applyError(ev)
+		}
+	case orchestrator.EventPermission:
+		if ev.Permission != nil {
+			m.pendingPerm = ev.Permission
+			m.permCursor = 0
+			m.pageScroll = 0
+			if c := m.cardFor(ev.Role); c != nil {
+				c.logMark("! aguardando permissão do usuário…")
+			}
 		}
 	}
 }

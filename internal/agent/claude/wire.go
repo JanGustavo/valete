@@ -56,12 +56,13 @@ type wireMessage struct {
 }
 
 type wireContent struct {
-	Type    string        `json:"type"`
-	Text    string        `json:"text"`
-	ID      string        `json:"id"`
-	Name    string        `json:"name"`
-	Input   wireToolInput `json:"input"`
-	IsError bool          `json:"is_error"`
+	Type     string        `json:"type"`
+	Text     string        `json:"text"`
+	Thinking string        `json:"thinking"`
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Input    wireToolInput `json:"input"`
+	IsError  bool          `json:"is_error"`
 }
 
 // wireToolInput traz os argumentos da ferramenta usados para descrevê-la

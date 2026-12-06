@@ -81,10 +81,10 @@ func (a *Agent) args(req agent.Request) ([]string, error) {
 	if mode != "" {
 		args = append(args, "--permission-mode", mode)
 	}
-	if a.skipPermissions {
+	if a.skipPermissionsEnabled() {
 		args = append(args, "--dangerously-skip-permissions")
 	}
-	if tools := allowedTools(a.allowRules); tools != "" {
+	if tools := allowedTools(a.allowRulesSnapshot()); tools != "" {
 		args = append(args, "--allowedTools", tools)
 	}
 	if a.sandbox {
