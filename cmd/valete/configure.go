@@ -240,7 +240,11 @@ func buildRolesFromFlags(cmd *cobra.Command, opts configureOptions, cfg config.C
 }
 
 func saveConfiguredResult(cmd *cobra.Command, targetPath string, cfg config.Config, res configureResult, asJSON bool) error {
-	if res.ProfileName != "" {
+	if res.SwitchOnly {
+		if err := cfg.UsePreset(res.ProfileName); err != nil {
+			return withExitCode(exitUsage, err)
+		}
+	} else if res.ProfileName != "" {
 		if err := cfg.SetPreset(res.ProfileName, config.Preset{Dev: res.Dev, QA: res.QA}, res.Activate); err != nil {
 			return withExitCode(exitUsage, err)
 		}
@@ -267,12 +271,19 @@ func saveConfiguredResult(cmd *cobra.Command, targetPath string, cfg config.Conf
 		})
 	}
 
+	if res.SwitchOnly {
+		fmt.Fprintf(out, "perfil %q ativado em %s (demais perfis mantidos)\n", res.ProfileName, targetPath)
+		return nil
+	}
 	if res.ProfileName != "" {
 		status := "salvo"
+		extra := ""
 		if cfg.DefaultPreset == res.ProfileName {
 			status = "salvo e ativado"
+		} else if cfg.DefaultPreset != "" {
+			extra = fmt.Sprintf(" (ativo mantido: %q)", cfg.DefaultPreset)
 		}
-		fmt.Fprintf(out, "perfil %q %s em %s\n", res.ProfileName, status, targetPath)
+		fmt.Fprintf(out, "perfil %q %s em %s%s\n", res.ProfileName, status, targetPath, extra)
 		return nil
 	}
 	fmt.Fprintf(out, "configuração salva em %s\n", targetPath)

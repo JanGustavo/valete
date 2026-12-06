@@ -478,6 +478,12 @@ func TestPersistentQASessionAndProjectContextAcrossTasks(t *testing.T) {
 	if err := h.WriteContext(ctx, "# Regras\nRegra crítica: pagamento exige idempotência.\n"); err != nil {
 		t.Fatalf("WriteContext: %v", err)
 	}
+	if err := h.WriteRoleContext(ctx, handoff.ContextDev, "# Dev\n- Regra só do Dev: usar decimal\n"); err != nil {
+		t.Fatalf("WriteRoleContext dev: %v", err)
+	}
+	if err := h.WriteRoleContext(ctx, handoff.ContextQA, "# QA\n- Regra só do QA: testar estorno\n"); err != nil {
+		t.Fatalf("WriteRoleContext qa: %v", err)
+	}
 
 	dev := &scriptedAgent{
 		name: "dev-cli",
@@ -512,11 +518,15 @@ func TestPersistentQASessionAndProjectContextAcrossTasks(t *testing.T) {
 	if st := finalStatus(drain(t, ch1)); st != state.StatusCompleted {
 		t.Fatalf("status 1 = %q", st)
 	}
-	if !strings.Contains(dev.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") {
-		t.Fatalf("dev sem contexto central:\n%s", dev.reqs[0].Prompt)
+	if !strings.Contains(dev.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") ||
+		!strings.Contains(dev.reqs[0].Prompt, "Regra só do Dev: usar decimal") ||
+		strings.Contains(dev.reqs[0].Prompt, "Regra só do QA") {
+		t.Fatalf("contexto do dev incorreto:\n%s", dev.reqs[0].Prompt)
 	}
-	if !strings.Contains(qa.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") {
-		t.Fatalf("qa sem contexto central:\n%s", qa.reqs[0].Prompt)
+	if !strings.Contains(qa.reqs[0].Prompt, "Regra crítica: pagamento exige idempotência.") ||
+		!strings.Contains(qa.reqs[0].Prompt, "Regra só do QA: testar estorno") ||
+		strings.Contains(qa.reqs[0].Prompt, "Regra só do Dev") {
+		t.Fatalf("contexto do qa incorreto:\n%s", qa.reqs[0].Prompt)
 	}
 	if saved, _ := store.GetProjectQASession(ctx, "qa-macro"); saved != "qa-proj-1" {
 		t.Fatalf("ProjectQASession = %q, quer qa-proj-1", saved)

@@ -36,7 +36,7 @@ func (m configureModel) View() string {
 	}
 
 	left := "♦ VALETE — CONFIGURAÇÃO DE PERFIL ♣"
-	right := fmt.Sprintf("passo %d/9", int(m.step)+1)
+	right := m.stepProgressLabel()
 	gap := max(2, outerW-2-lipgloss.Width(left)-lipgloss.Width(right))
 	header := lipgloss.NewStyle().
 		Background(cfgRed).
@@ -86,10 +86,47 @@ func (m configureModel) renderStepBody(innerW int) string {
 	valSt := lipgloss.NewStyle().Foreground(cfgCyan).Background(cfgCard).Bold(true)
 
 	switch m.step {
+	case stepProfileAction:
+		var savedLines []string
+		for _, name := range m.existing.PresetNames() {
+			p := m.existing.Presets[name]
+			mark := "  "
+			if m.existing.DefaultPreset == name {
+				mark = "* "
+			}
+			savedLines = append(savedLines, hintSt.Render(fmt.Sprintf("%s%s  (dev: %s | qa: %s)", mark, name, formatRoleSummary(p.Dev), formatRoleSummary(p.QA))))
+		}
+		opts := []string{
+			"+ Criar novo perfil (mantém todos os perfis existentes salvos)",
+			"★ Alternar perfil ativo (escolher qual perfil existente manter ativo)",
+			"✎ Editar um perfil existente",
+		}
+		return strings.Join(append([]string{
+			titleSt.Render("Perfis já salvos neste projeto"),
+			strings.Join(savedLines, "\n"),
+			"",
+			titleSt.Render("O que deseja fazer?"),
+		}, renderChoiceList(opts, m.cursor, innerW)), "\n")
+	case stepSelectExisting:
+		names := m.existing.PresetNames()
+		labels := make([]string, len(names))
+		for i, name := range names {
+			p := m.existing.Presets[name]
+			activeTag := ""
+			if m.existing.DefaultPreset == name {
+				activeTag = " [ativo]"
+			}
+			labels[i] = fmt.Sprintf("%s%s — dev: %s | qa: %s", name, activeTag, formatRoleSummary(p.Dev), formatRoleSummary(p.QA))
+		}
+		heading := "Escolha qual perfil ativar como padrão"
+		if m.actionMode == modeEdit {
+			heading = "Escolha qual perfil existente deseja editar"
+		}
+		return titleSt.Render(heading) + "\n\n" + renderScrollableChoiceList(labels, m.cursor, innerW, 8)
 	case stepProfileName:
 		return strings.Join([]string{
-			titleSt.Render("Nome do perfil"),
-			hintSt.Render("Crie perfis como 'economico' ou 'desempenho' (vazio salva na raiz dev/qa)."),
+			titleSt.Render("Nome do novo perfil"),
+			hintSt.Render("Perfis existentes são preservados. Use nomes como 'economico', 'desempenho' ou 'rapido'."),
 			"",
 			valSt.Render("> " + m.textInput + "█"),
 		}, "\n")
@@ -134,11 +171,15 @@ func (m configureModel) renderStepBody(innerW int) string {
 		}
 		return titleSt.Render("Esforço para "+role) + "\n\n" + renderChoiceList(opts, m.cursor, innerW)
 	case stepActivate:
-		opts := []string{
-			fmt.Sprintf("Sim — ativar %q como perfil padrão", m.profileName),
-			"Não — apenas salvar para alternar com `valete profile use`",
+		keepMsg := "Não — apenas salvar na lista para alternar depois com `valete profile use`"
+		if m.existing.DefaultPreset != "" && m.existing.DefaultPreset != m.profileName {
+			keepMsg = fmt.Sprintf("Manter %q como ativo (apenas salvar %q na lista de perfis)", m.existing.DefaultPreset, m.profileName)
 		}
-		return titleSt.Render("Ativar perfil?") + "\n\n" + renderChoiceList(opts, m.cursor, innerW)
+		opts := []string{
+			fmt.Sprintf("Ativar %q como perfil padrão agora (demais perfis continuam salvos)", m.profileName),
+			keepMsg,
+		}
+		return titleSt.Render("Qual perfil deixar ativo?") + "\n\n" + renderChoiceList(opts, m.cursor, innerW)
 	case stepConfirm:
 		profileLabel := m.profileName
 		if profileLabel == "" {
@@ -162,6 +203,19 @@ func (m configureModel) renderStepBody(innerW int) string {
 		}, "\n")
 	}
 	return ""
+}
+
+func (m configureModel) stepProgressLabel() string {
+	switch m.step {
+	case stepProfileAction:
+		return "perfis"
+	case stepSelectExisting:
+		return "selecionar"
+	case stepConfirm:
+		return "confirmar"
+	default:
+		return fmt.Sprintf("etapa %d", int(m.step)-int(stepProfileName)+1)
+	}
 }
 
 func renderChoiceList(options []string, cursor, innerW int) string {

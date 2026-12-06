@@ -265,3 +265,28 @@ func TestContextFileAndReportDecision(t *testing.T) {
 		t.Fatalf("report inesperado: %+v", rep)
 	}
 }
+
+func TestRoleContextsAndEnsureDefaults(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	h := New(root)
+
+	created, err := h.EnsureDefaultContexts(ctx)
+	if err != nil || len(created) != 3 {
+		t.Fatalf("EnsureDefaultContexts = (%v, %v), quer 3 criados", created, err)
+	}
+	if err := h.WriteRoleContext(ctx, ContextDev, "# Dev\n- usar stdlib\n"); err != nil {
+		t.Fatalf("WriteRoleContext dev: %v", err)
+	}
+	created2, err := h.EnsureDefaultContexts(ctx)
+	if err != nil || len(created2) != 0 {
+		t.Fatalf("segunda chamada criou %v, err=%v", created2, err)
+	}
+	gotDev, _ := h.ReadRoleContext(ctx, "dev")
+	if !strings.Contains(gotDev, "usar stdlib") {
+		t.Fatalf("dev-context.md sobrescrito: %q", gotDev)
+	}
+	if _, err := h.RoleContextPath("invalido"); err == nil {
+		t.Fatal("esperava erro em escopo inválido")
+	}
+}

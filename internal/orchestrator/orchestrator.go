@@ -26,6 +26,11 @@ type ContextHandoff interface {
 	ReadContext(ctx context.Context) (string, error)
 }
 
+// RoleContextHandoff lê contextos específicos por papel ("dev" ou "qa").
+type RoleContextHandoff interface {
+	ReadRoleContext(ctx context.Context, scope string) (string, error)
+}
+
 // TaskMeta guarda metadados opcionais gravados na tarefa para permitir retomada.
 type TaskMeta struct {
 	WorkDir  string
@@ -180,8 +185,10 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 
 		// Dev implementa.
 		projectCtx := o.readProjectContext(runCtx)
+		devCtx := composePromptContext(projectCtx, "## Contexto específico do Dev (.valete/dev-context.md)", o.readRoleContext(runCtx, "dev"))
+		qaCtx := composePromptContext(projectCtx, "## Contexto específico do QA (.valete/qa-context.md)", o.readRoleContext(runCtx, "qa"))
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		dev := o.runAgent(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, projectCtx), &task.DevSession, task.ID, ch)
+		dev := o.runAgent(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, devCtx), &task.DevSession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -226,7 +233,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
 		continuedQA := task.QASession != ""
-		qa := o.runAgent(runCtx, o.QA, "qa", qaPromptWithContext(task, projectCtx, continuedQA), &task.QASession, task.ID, ch)
+		qa := o.runAgent(runCtx, o.QA, "qa", qaPromptWithContext(task, qaCtx, continuedQA), &task.QASession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -311,6 +318,16 @@ func reportFeedback(report handoff.Report) []string {
 func (o *Orchestrator) readProjectContext(ctx context.Context) string {
 	if ch, ok := o.Handoff.(ContextHandoff); ok {
 		raw, err := ch.ReadContext(ctx)
+		if err == nil {
+			return raw
+		}
+	}
+	return ""
+}
+
+func (o *Orchestrator) readRoleContext(ctx context.Context, scope string) string {
+	if rch, ok := o.Handoff.(RoleContextHandoff); ok {
+		raw, err := rch.ReadRoleContext(ctx, scope)
 		if err == nil {
 			return raw
 		}
