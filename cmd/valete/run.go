@@ -28,6 +28,7 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 		Example: `  valete run --goal "criar parser"
   valete run --goal "criar parser" --tui --copy
   valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-medium --workdir /tmp/proj --goal "criar hello.go"
+  valete run --dev claude --qa claude --dev-model sonnet --qa-model haiku --goal "criar hello.go"
   valete run --preset economico --allow "go mod tidy" --goal "atualizar módulos"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(opts.goal) == "" {
@@ -45,10 +46,10 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "caminho do config.json")
 	cmd.Flags().StringVar(&opts.preset, "preset", "", "preset definido em .valete/config.json")
 	cmd.Flags().StringVar(&opts.profile, "profile", "", "perfil salvo em .valete/config.json (sinônimo de --preset)")
-	cmd.Flags().StringVar(&opts.devName, "dev", "fake", "agente Dev: fake|agy")
-	cmd.Flags().StringVar(&opts.qaName, "qa", "fake", "agente QA: fake|agy")
-	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do agy para o Dev (ex.: gemini-4-hydrogen-low)")
-	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do agy para o QA (ex.: gemini-4-hydrogen-low)")
+	cmd.Flags().StringVar(&opts.devName, "dev", "fake", "agente Dev: fake|agy|claude")
+	cmd.Flags().StringVar(&opts.qaName, "qa", "fake", "agente QA: fake|agy|claude")
+	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do Dev (agy: ID obrigatório, ex.: gemini-4-hydrogen-low; claude: opcional, ex.: sonnet)")
+	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do QA (agy: ID obrigatório, ex.: gemini-4-hydrogen-low; claude: opcional, ex.: sonnet)")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")
 	cmd.Flags().StringVar(&opts.qaEffort, "qa-effort", "", "esforço do QA (low|medium|high|xhigh|max)")
 	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo via agy models")
@@ -56,7 +57,7 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().DurationVar(&opts.timeout, "timeout", defaultTimeout, "timeout da tarefa inteira")
 	cmd.Flags().StringVar(&opts.logDir, "log-dir", "", "diretório dos logs por turno (padrão: <workdir>/.valete/logs)")
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, `libera um comando literal no modo headless (repetível; ex.: --allow "go test")`)
-	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agy (inseguro)")
+	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agente (inseguro)")
 	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
 	cmd.Flags().BoolVar(&opts.freshQA, "fresh-qa", false, "inicia nova sessão de QA ignorando a memória persistente do projeto")
 	registerExecCompletions(cmd, dir, resolved)

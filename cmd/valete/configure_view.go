@@ -95,10 +95,10 @@ func (m configureModel) renderStepBody(innerW int) string {
 		}, "\n")
 	case stepDevAgent:
 		return titleSt.Render("Agente para DEV (♥)") + "\n\n" +
-			renderChoiceList([]string{"agy — Antigravity CLI (modelos reais)", "fake — Simulado local (sem cota)"}, m.cursor, innerW)
+			renderChoiceList(agentChoiceLabels, m.cursor, innerW)
 	case stepQAAgent:
 		return titleSt.Render("Agente para QA (♠)") + "\n\n" +
-			renderChoiceList([]string{"agy — Antigravity CLI (modelos reais)", "fake — Simulado local (sem cota)"}, m.cursor, innerW)
+			renderChoiceList(agentChoiceLabels, m.cursor, innerW)
 	case stepDevModel, stepQAModel:
 		role := "DEV (♥)"
 		if m.step == stepQAModel {
@@ -191,6 +191,13 @@ func renderScrollableChoiceList(options []string, cursor, innerW, maxVisible int
 		lines = append(lines, st.Render(truncateText(prefix+options[i], innerW)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// agentChoiceLabels segue a ordem de agentChoices em configure_tui.go.
+var agentChoiceLabels = []string{
+	"agy — Antigravity CLI (modelos reais)",
+	"fake — Simulado local (sem cota)",
+	"claude — Claude Code CLI (modelo padrão; ajuste com --dev-model/--qa-model)",
 }
 
 func formatConfigureEffort(model, effort string) string {
