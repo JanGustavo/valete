@@ -2,6 +2,15 @@
 
 ## Não lançado
 
+## v1.2.1 (2026-12-06)
+
+### Correções e melhorias
+- **OpenCode com modelo padrão visível e esforço no v2**: quando o papel usa `opencode` sem `model` explícito, `Info()` agora lê o modelo padrão de `opencode.json`/`opencode.jsonc` (do projeto ou `~/.config/opencode/`) sem executar subprocesso — o painel mostra o modelo real em vez de `—`, e no v2 o esforço configurado passa a ser anexado como `--model provider/model#effort`.
+- **Catálogo de modelos do OpenCode no `valete configure` e autocompletar**: escolher `opencode` no assistente lista os modelos de `opencode models` com filtro e opção `(padrão do opencode.json)`; `--dev-model`/`--qa-model` também completam modelos do OpenCode quando `--dev`/`--qa` é `opencode`.
+- **Timeout por inatividade no OpenCode**: o timer do turno agora renova a cada evento recebido no stream, evitando derrubar turnos longos que ainda estão editando código ativamente.
+- **Permissões padrão para projetos não-Go no OpenCode**: `DefaultAllowRules()` do adapter `opencode` passa a liberar comandos locais de build/test/typecheck comuns (`npm/pnpm/yarn/bun` build/test/lint/typecheck, `./node_modules/.bin/{tsc,vite,eslint,vitest,jest}`, `tsc`, `pytest`, `cargo build/test/check/clippy`, `make`), mantendo comandos de rede e destrutivos bloqueados.
+- **Erro da tentativa anterior limpo na TUI**: ao iniciar nova tentativa (`EventAttempt`), o banner `✕ ERRO` e o campo `erro:` são limpos enquanto a nova tentativa está rodando (o histórico continua visível no mini terminal e em `últimos:`).
+
 ## v1.2.0 (2026-12-06)
 
 Suporte ao OpenCode CLI (v1.x e v2.x) como agente Dev e QA.
