@@ -27,6 +27,7 @@ internal/state/             state.json (tarefas, sessões, tentativas)
 internal/handoff/           brief.md e report.md
 internal/orchestrator/      máquina de estados e loop dev↔QA
 internal/tui/               painel Bubble Tea, tema baralho
+.agents/skills/             skills próprias do projeto (agy); .claude/skills/ tem links para elas (claude)
 
 ## Contrato do Agent (não alterar)
 - O primeiro evento é "init" com o SessionID (novo ou retomado).

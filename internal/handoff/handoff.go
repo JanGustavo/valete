@@ -4,18 +4,15 @@ package handoff
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
 const (
-	briefName   = "brief.md"
-	reportName  = "report.md"
-	contextName = "context.md"
+	briefName  = "brief.md"
+	reportName = "report.md"
 )
 
 // Status é o veredito do QA em report.md.
@@ -60,43 +57,6 @@ func (h *Handoff) ReportPath(taskID string) (string, error) {
 		return "", fmt.Errorf("handoff: caminho do report: %w", err)
 	}
 	return filepath.Join(dir, reportName), nil
-}
-
-// ContextPath devolve o caminho do contexto central vivo (.valete/context.md).
-func (h *Handoff) ContextPath() string {
-	return filepath.Join(h.root, ".valete", contextName)
-}
-
-// ReadContext lê o contexto central vivo (.valete/context.md). Se não existir,
-// devolve string vazia e nil.
-func (h *Handoff) ReadContext(ctx context.Context) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("handoff: ler contexto central: %w", err)
-	}
-	path := h.ContextPath()
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("handoff: ler contexto central %s: %w", path, err)
-	}
-	return string(raw), nil
-}
-
-// WriteContext grava o contexto central vivo em .valete/context.md.
-func (h *Handoff) WriteContext(ctx context.Context, content string) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("handoff: escrever contexto central: %w", err)
-	}
-	path := h.ContextPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("handoff: escrever contexto central: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("handoff: escrever contexto central %s: %w", path, err)
-	}
-	return nil
 }
 
 // WriteBrief grava brief.md da tarefa com o conteúdo informado.
