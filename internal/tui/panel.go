@@ -116,6 +116,7 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 		c.notes = nil
 		c.log = nil
 		c.live = agent.Usage{}
+		c.worked, c.runSince = 0, time.Time{}
 		c.lastOutput = ""
 		c.lastError = ""
 	}

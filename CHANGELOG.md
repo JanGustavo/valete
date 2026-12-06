@@ -2,6 +2,9 @@
 
 ## Não lançado
 
+### Mudanças
+- **Tempo por agente**: o `tempo:` de cada carta conta só os turnos do próprio agente (o cronômetro do Dev para enquanto o QA trabalha e vice-versa); o tempo total da tarefa fica no cabeçalho (`total 03:10`).
+
 ## v1.1.0 (2026-12-06)
 
 Ver os agentes trabalhando: telemetria ao vivo, mini terminal em cada carta e aviso no desktop quando a tarefa termina.

@@ -94,8 +94,10 @@ type card struct {
 	goal       string
 	attempts   int
 	tokens     agent.Usage
-	live       agent.Usage // prévia do turno em andamento (EventProgress)
-	log        []logLine   // mini terminal: texto, ações e marcos do agente
+	live       agent.Usage   // prévia do turno em andamento (EventProgress)
+	log        []logLine     // mini terminal: texto, ações e marcos do agente
+	worked     time.Duration // tempo somado dos turnos já encerrados
+	runSince   time.Time     // início do turno em andamento (zero: parado)
 	notes      []string
 	lastOutput string
 	lastError  string
@@ -132,6 +134,7 @@ type Model struct {
 	inputText     string
 	toast         string
 	toastTTL      int
+	clock         func() time.Time // nil: time.Now (injetável nos testes)
 }
 
 // NewModel cria o painel com uma carta para o Dev e outra para o QA.
@@ -473,6 +476,7 @@ func tick() tea.Cmd {
 }
 
 func (m *Model) apply(ev orchestrator.Event) {
+	defer m.syncClocks()
 	if ev.TaskID != "" {
 		m.taskID = ev.TaskID
 	}

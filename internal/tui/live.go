@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/state"
@@ -121,4 +122,45 @@ func (m Model) activeCard() *card {
 		}
 	}
 	return nil
+}
+
+func (m *Model) nowTime() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
+}
+
+// syncClocks liga o cronômetro da carta que entrou em RUNNING e desliga (somando
+// o turno) o da que saiu. Cada agente conta só o próprio tempo de trabalho;
+// o total da tarefa fica no cabeçalho.
+func (m *Model) syncClocks() {
+	now := m.nowTime()
+	if !m.finished && now.After(m.now) {
+		m.now = now
+	}
+	for _, c := range m.cards {
+		running := c.status == state.StatusRunning
+		switch {
+		case running && c.runSince.IsZero():
+			c.runSince = now
+		case !running && !c.runSince.IsZero():
+			if d := now.Sub(c.runSince); d > 0 {
+				c.worked += d
+			}
+			c.runSince = time.Time{}
+		}
+	}
+}
+
+// cardElapsed é o tempo de trabalho do agente: turnos encerrados mais o
+// turno em andamento até o último tick.
+func (m Model) cardElapsed(c *card) time.Duration {
+	d := c.worked
+	if !c.runSince.IsZero() {
+		if cur := m.now.Sub(c.runSince); cur > 0 {
+			d += cur
+		}
+	}
+	return d
 }
