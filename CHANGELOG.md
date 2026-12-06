@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.9.0 (2026-12-05)
+
+### Novidades
+- **Adapter Claude Code (`internal/agent/claude`)**, Fase 3:
+  - Turno único com `claude -p --output-format stream-json --verbose`, retomando a sessão com `--resume`; passa em `agenttest.RunConformance` com fixtures reais (`testdata/`) e na conformidade real opcional (`VALETE_CLAUDE_E2E=1`).
+  - Modelo opcional (alias ou ID), `--effort`, `--fallback-model`, modo de permissão (padrão `acceptEdits`; `bypassPermissions` só via `--skip-permissions`) e sandbox opcional via `--settings`.
+  - Comandos liberados por padrão iguais aos do `agy`, convertidos para `--allowedTools "Bash(<cmd> *)"`; `--allow` e regras no formato do Claude Code (`Bash(npm run *)`, `WebFetch`) são aceitos.
+  - Erros tipados que o orquestrador reconhece: binário ausente, falha de login e permissão negada (permanentes, sem nova tentativa), sessão do `--resume` inexistente (`ConversationNotFound`), limite de turnos e timeout do turno (15 min por padrão; o `timeout` do papel substitui).
+  - `Info()` não executa o binário: mostra modelo, esforço e a cota das janelas `5h`/`weekly` do último `rate_limit_event`.
+  - Log por turno em `.valete/logs/`, compatível com `valete logs`.
+  - Slash commands e skills no `--goal` (ex.: `/design`) funcionam: o Claude Code os executa pela ferramenta `Skill` mesmo no meio do prompt.
+- **CLI (`cmd/valete`)**:
+  - `run`, `resume` e `configure` aceitam `--dev claude` / `--qa claude`, inclusive misturados com `agy`; o modelo só é obrigatório no `agy`.
+  - `valete configure` interativo oferece o `claude` (pula a escolha de modelo e pergunta o esforço).
+  - `valete doctor` verifica o `claude` (só `--version`, sem gastar cota); o `agy` deixa de ser obrigatório quando a config usa só o `claude`.
+  - Falha de login, binário ausente e permissão negada do `claude` saem com código `3`.
+  - Autocompletar com `Tab` inclui o `claude`.
+
+### Documentação
+- `README.md` (seção "Fase 3"), `AGENTS.md` (referência do Claude Code CLI) e `docs/FASE3.md` atualizados.
+
 ## v0.8.1 (2026-12-05)
 
 ### Documentação

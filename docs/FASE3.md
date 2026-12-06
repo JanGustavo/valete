@@ -1,5 +1,7 @@
 # Guia para Implementação da Fase 3 (Adapter Claude Code)
 
+> **Status (v0.9.0): implementado** em `internal/agent/claude` e registrado em `cmd/valete` como `--dev claude` / `--qa claude`. O formato real do stream, as decisões do adapter e as fixtures estão resumidos na seção "Referência: Claude Code CLI (claude)" do `AGENTS.md`; o uso está no `README.md` (seção "Fase 3").
+
 Este documento resume o contrato preservado de `internal/agent`, a suíte `internal/agent/agenttest` e as extensões opcionais introduzidas na revisão `agy/review` que afetam ou beneficiam novos adapters (como `internal/agent/claude`).
 
 ## 1. Contrato preservado (`internal/agent` e `agenttest`)
