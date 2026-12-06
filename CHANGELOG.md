@@ -2,6 +2,13 @@
 
 ## Não lançado
 
+## v1.3.0 (2026-12-06)
+
+### Novidades e correções
+- **Permissões do `opencode.json` respeitadas**: o adapter `opencode` agora lê regras `"allow"` de `bash`/`shell` configuradas no `opencode.json`/`opencode.jsonc` do usuário ou do projeto (nos formatos v1 `"permission"` e v2 `"permissions"`) e as preserva em `OPENCODE_CONFIG_CONTENT` (exceto em `mode: "plan"`), mantendo `"*": "ask"` seguro por padrão para quem não configurou permissões globais.
+- **Assistente de perfis instantâneo (`valete configure` / `+ Criar novo perfil`)**: o assistente abre o AltScreen imediatamente (sem bloquear por até 3s consultando modelos antes da tela) e carrega os catálogos `agy` + `opencode` de forma assíncrona em background, com retorno limpo para a Central sem sujar o stdout.
+- **Mais comandos somente-leitura liberados por padrão (`agy`, `claude` e `opencode`)**: `agent.ReadOnlyAllowRules()` passa a incluir `which`, `command -v`, `readlink`, `uname`, `git remote -v`, `git rev-parse`, `git branch --show-current`/`--list`/`-a`/`-v` e `git tag --list`/`-l`, sem abrir subcomandos de escrita (`git remote`, `git branch`, `git tag` soltos continuam bloqueados). `SuggestRule` também preserva flags simples em subcomandos de 3 palavras (ex.: `git remote -v`).
+
 ## v1.2.1 (2026-12-06)
 
 ### Correções e melhorias
