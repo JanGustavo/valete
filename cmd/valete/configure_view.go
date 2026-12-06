@@ -236,6 +236,7 @@ var agentChoiceLabels = []string{
 	"agy — Antigravity CLI (modelos reais)",
 	"fake — Simulado local (sem cota)",
 	"claude — Claude Code CLI (modelo padrão; ajuste com --dev-model/--qa-model)",
+	"opencode — OpenCode CLI v1/v2 (modelo padrão; ajuste com --dev-model/--qa-model)",
 }
 
 func formatConfigureEffort(model, effort string) string {

@@ -34,7 +34,7 @@ func newDoctorCmd(dir string, deps cliDeps) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "doctor",
-		Short: "Verifica agy, claude, autenticação, cota, permissões, clipboard, config e copilot",
+		Short: "Verifica agy, claude, opencode, autenticação, cota, permissões, clipboard, config e copilot",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			report := runDoctorChecks(cmd.Context(), dir, configPath, deps)
 			out := cmd.OutOrStdout()
@@ -88,7 +88,7 @@ func runDoctorChecks(ctx context.Context, dir, configPath string, deps cliDeps) 
 		ok = false
 		checks = append(checks, doctorCheck{Name: "agy", Status: "fail", Detail: "binário agy não encontrado no PATH"})
 	case lookErr != nil:
-		checks = append(checks, doctorCheck{Name: "agy", Status: "ok", Detail: "opcional (config usa só claude); não encontrado no PATH"})
+		checks = append(checks, doctorCheck{Name: "agy", Status: "ok", Detail: "opcional (config usa outro agente); não encontrado no PATH"})
 	default:
 		verOut, _, verErr := deps.runCmd(ctx, dir, "agy", "--version")
 		ver := strings.TrimSpace(verOut)
@@ -131,6 +131,7 @@ func runDoctorChecks(ctx context.Context, dir, configPath string, deps cliDeps) 
 	}
 
 	checks = append(checks, checkClaude(ctx, dir, cfg, deps, &ok))
+	checks = append(checks, checkOpenCode(ctx, dir, cfg, deps, &ok))
 
 	tools := deps.clipboardTools()
 	if len(tools) == 0 {
@@ -191,8 +192,8 @@ func summarizeModelsCheck(models []agy.ModelInfo, cfg config.Config, ok *bool) d
 		return doctorCheck{Name: "agy-models", Status: "fail", Detail: err.Error()}
 	}
 	for role, rc := range map[string]config.RoleConfig{"dev": dev, "qa": qa} {
-		if rc.Agent == "claude" {
-			continue // modelos do claude não constam em `agy models`
+		if rc.Agent == "claude" || rc.Agent == "opencode" {
+			continue // modelos de claude/opencode não constam em `agy models`
 		}
 		if rc.Model != "" && len(models) > 0 && !hasModel(models, rc.Model) {
 			*ok = false

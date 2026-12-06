@@ -217,8 +217,8 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.devAgent == "agy" {
 					m.step = stepDevModel
 					m.filter, m.textInput, m.cursor = "", m.devModel, 0
-				} else if m.devAgent == "claude" {
-					// Sem catálogo local: usa o modelo padrão e pergunta o esforço.
+				} else if m.devAgent == "claude" || m.devAgent == "opencode" {
+					// Usa o modelo padrão do CLI (ajustável via --dev-model) e pergunta o esforço.
 					m.devModel = ""
 					m.step = stepDevEffort
 					m.cursor = 0
@@ -232,7 +232,7 @@ func (m configureModel) handleStepKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.qaAgent == "agy" {
 					m.step = stepQAModel
 					m.filter, m.textInput, m.cursor = "", "", 0
-				} else if m.qaAgent == "claude" {
+				} else if m.qaAgent == "claude" || m.qaAgent == "opencode" {
 					m.qaModel = ""
 					m.step = stepQAEffort
 					m.cursor = 0
@@ -362,11 +362,11 @@ func (m *configureModel) advanceToActivateOrConfirm() {
 }
 
 // agentChoices são os agentes oferecidos no assistente; fake fica no
-// índice 1 para manter a ordem histórica.
-var agentChoices = []string{"agy", "fake", "claude"}
+// índice 1 e claude no índice 2 para manter a ordem histórica.
+var agentChoices = []string{"agy", "fake", "claude", "opencode"}
 
 func stepBackFromRole(agent, model string, modelStep, effortStep, agentStep cfgStep) cfgStep {
-	if agent == "claude" {
+	if agent == "claude" || agent == "opencode" {
 		return effortStep
 	}
 	if agent != "agy" {
@@ -398,7 +398,7 @@ func (m *configureModel) prevStep() {
 		m.step = stepDevAgent
 	case stepDevEffort:
 		m.step = stepDevModel
-		if m.devAgent == "claude" {
+		if m.devAgent == "claude" || m.devAgent == "opencode" {
 			m.step = stepDevAgent
 		}
 	case stepQAAgent:
@@ -407,7 +407,7 @@ func (m *configureModel) prevStep() {
 		m.step = stepQAAgent
 	case stepQAEffort:
 		m.step = stepQAModel
-		if m.qaAgent == "claude" {
+		if m.qaAgent == "claude" || m.qaAgent == "opencode" {
 			m.step = stepQAAgent
 		}
 	case stepActivate:

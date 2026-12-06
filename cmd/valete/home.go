@@ -298,7 +298,7 @@ func (m homeModel) handleContextScreen(key string) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "x":
 		store := state.NewFileStore(m.dir)
-		for _, ag := range []string{"agy", "claude", "fake"} {
+		for _, ag := range []string{"agy", "claude", "opencode", "fake"} {
 			_ = store.SaveProjectQASession(m.ctx, ag, "")
 		}
 		if refreshed, err := loadHubSnapshot(m.ctx, m.dir); err == nil {

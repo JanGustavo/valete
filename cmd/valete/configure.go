@@ -49,7 +49,8 @@ ser alternados a qualquer momento com "valete profile use <nome>".`,
 		Example: `  valete configure
   valete configure --profile economico --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-low
   valete configure --profile desempenho --dev agy --qa agy --dev-model claude-opus-5-5-high --qa-model claude-sonnet-5-5-high --dev-effort high
-  valete configure --profile claude --dev claude --qa claude --dev-model opus --qa-model sonnet --dev-effort high`,
+  valete configure --profile claude --dev claude --qa claude --dev-model opus --qa-model sonnet --dev-effort high
+  valete configure --profile opencode --dev opencode --qa opencode --dev-model opencode/deepseek-v4.1-flash-free --qa-model opencode/deepseek-v4.1-flash-free`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runConfigure(cmd, dir, opts, deps)
 		},
@@ -58,8 +59,8 @@ ser alternados a qualquer momento com "valete profile use <nome>".`,
 	cmd.Flags().StringVar(&opts.workDir, "workdir", "", "diretório do projeto (padrão: diretório atual)")
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "caminho opcional do config.json")
 	cmd.Flags().StringVar(&opts.profileName, "profile", "", "nome do perfil a criar/atualizar (ex.: economico, desempenho)")
-	cmd.Flags().StringVar(&opts.devAgent, "dev", "", "agente do Dev: agy|claude|fake")
-	cmd.Flags().StringVar(&opts.qaAgent, "qa", "", "agente do QA: agy|claude|fake")
+	cmd.Flags().StringVar(&opts.devAgent, "dev", "", "agente do Dev: agy|claude|opencode|fake")
+	cmd.Flags().StringVar(&opts.qaAgent, "qa", "", "agente do QA: agy|claude|opencode|fake")
 	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do Dev")
 	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do QA")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")

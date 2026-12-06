@@ -14,6 +14,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/agent/agy"
+	"github.com/jangustavo/valete/internal/agent/opencode"
 	"github.com/jangustavo/valete/internal/clipboard"
 	"github.com/jangustavo/valete/internal/tui"
 )
@@ -23,13 +24,19 @@ type agyInspector interface {
 	Info(ctx context.Context) (agent.Info, error)
 }
 
+type opencodeInspector interface {
+	ListModels(ctx context.Context) ([]opencode.ModelInfo, error)
+	ListSessions(ctx context.Context, limit int) ([]opencode.SessionInfo, error)
+}
+
 type cliDeps struct {
-	newInspector   func(workDir string) agyInspector
-	newCopier      func() tui.Copier
-	clipboardTools func() []string
-	lookPath       func(file string) (string, error)
-	runCmd         func(ctx context.Context, dir, name string, args ...string) (string, string, error)
-	newNotifier    func() notify.Notifier // nil (testes): sem notificações
+	newInspector         func(workDir string) agyInspector
+	newOpenCodeInspector func(workDir string) opencodeInspector
+	newCopier            func() tui.Copier
+	clipboardTools       func() []string
+	lookPath             func(file string) (string, error)
+	runCmd               func(ctx context.Context, dir, name string, args ...string) (string, string, error)
+	newNotifier          func() notify.Notifier // nil (testes): sem notificações
 }
 
 func defaultDeps() cliDeps {
@@ -38,6 +45,11 @@ func defaultDeps() cliDeps {
 			cfg := agy.DefaultConfig()
 			cfg.WorkDir = workDir
 			return agy.New(cfg)
+		},
+		newOpenCodeInspector: func(workDir string) opencodeInspector {
+			cfg := opencode.DefaultConfig()
+			cfg.WorkDir = workDir
+			return opencode.New(cfg)
 		},
 		newCopier: func() tui.Copier {
 			return clipboard.NewDefault()
@@ -68,41 +80,91 @@ type modelEntry struct {
 }
 
 func newModelsCmd(dir string, deps cliDeps) *cobra.Command {
-	var asJSON bool
+	var (
+		asJSON    bool
+		agentName string
+	)
 	cmd := &cobra.Command{
 		Use:   "models",
-		Short: "Lista modelos disponíveis no Antigravity (agy)",
+		Short: "Lista modelos disponíveis no Antigravity (agy) ou OpenCode (opencode)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			insp := deps.newInspector(dir)
-			models, err := insp.ListModels(cmd.Context())
-			if err != nil {
-				return fmt.Errorf("models: %w", err)
+			switch strings.ToLower(strings.TrimSpace(agentName)) {
+			case "", "agy":
+				return runAgyModels(cmd, dir, deps, asJSON)
+			case "opencode":
+				return runOpenCodeModels(cmd, dir, deps, asJSON)
+			default:
+				return withExitCode(exitUsage, fmt.Errorf("models: agente %q não suporta listagem local; use agy ou opencode", agentName))
 			}
-			info, _ := insp.Info(cmd.Context())
-
-			entries := enrichModelEntries(models, info)
-			out := cmd.OutOrStdout()
-			if asJSON {
-				enc := json.NewEncoder(out)
-				enc.SetIndent("", "  ")
-				return enc.Encode(entries)
-			}
-			if len(entries) == 0 {
-				fmt.Fprintln(out, "nenhum modelo encontrado")
-				return nil
-			}
-
-			w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tNOME\tGRUPO\tCOTA(5H)\tCOTA(SEMANA)")
-			for _, m := range entries {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-					m.ID, m.Name, orDash(m.Group), fmtPct(m.FiveHour), fmtPct(m.Weekly))
-			}
-			return w.Flush()
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "saída em JSON")
+	cmd.Flags().StringVar(&agentName, "agent", "agy", "agente para consultar modelos: agy|opencode")
 	return cmd
+}
+
+func runAgyModels(cmd *cobra.Command, dir string, deps cliDeps, asJSON bool) error {
+	insp := deps.newInspector(dir)
+	models, err := insp.ListModels(cmd.Context())
+	if err != nil {
+		return fmt.Errorf("models: %w", err)
+	}
+	info, _ := insp.Info(cmd.Context())
+
+	entries := enrichModelEntries(models, info)
+	out := cmd.OutOrStdout()
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(entries)
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(out, "nenhum modelo encontrado")
+		return nil
+	}
+
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tNOME\tGRUPO\tCOTA(5H)\tCOTA(SEMANA)")
+	for _, m := range entries {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
+			m.ID, m.Name, orDash(m.Group), fmtPct(m.FiveHour), fmtPct(m.Weekly))
+	}
+	return w.Flush()
+}
+
+func runOpenCodeModels(cmd *cobra.Command, dir string, deps cliDeps, asJSON bool) error {
+	newInsp := deps.newOpenCodeInspector
+	if newInsp == nil {
+		newInsp = defaultDeps().newOpenCodeInspector
+	}
+	models, err := newInsp(dir).ListModels(cmd.Context())
+	if err != nil {
+		return fmt.Errorf("models: %w", err)
+	}
+	entries := make([]modelEntry, 0, len(models))
+	for _, m := range models {
+		entries = append(entries, modelEntry{
+			ID:    m.ID,
+			Name:  m.Name,
+			Group: m.Provider,
+		})
+	}
+	out := cmd.OutOrStdout()
+	if asJSON {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(entries)
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(out, "nenhum modelo encontrado")
+		return nil
+	}
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tPROVIDER\tMODELO")
+	for _, m := range entries {
+		fmt.Fprintf(w, "%s\t%s\t%s\n", m.ID, orDash(m.Group), m.Name)
+	}
+	return w.Flush()
 }
 
 func enrichModelEntries(models []agy.ModelInfo, info agent.Info) []modelEntry {

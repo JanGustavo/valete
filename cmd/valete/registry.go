@@ -12,6 +12,7 @@ import (
 	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/agent/claude"
 	"github.com/jangustavo/valete/internal/agent/fake"
+	"github.com/jangustavo/valete/internal/agent/opencode"
 	"github.com/jangustavo/valete/internal/agent/registry"
 )
 
@@ -43,7 +44,7 @@ func buildAgent(opts roleOptions) (agent.Agent, error) {
 	return reg.New(opts.name)
 }
 
-// buildRegistry registra os adapters disponíveis: fake, agy e claude.
+// buildRegistry registra os adapters disponíveis: fake, agy, claude e opencode.
 func buildRegistry(model, workDir, role, logDir string, allow []string, skipPermissions bool) (*registry.Registry, error) {
 	return buildRoleRegistry(roleOptions{
 		model:           model,
@@ -101,7 +102,33 @@ func buildRoleRegistry(opts roleOptions) (*registry.Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("registrar agentes: %w", err)
 	}
+
+	err = reg.Register("opencode", func() (agent.Agent, error) {
+		return opencode.New(opencodeConfig(opts)), nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("registrar agentes: %w", err)
+	}
 	return reg, nil
+}
+
+// opencodeConfig traduz as opções do papel para o adapter do OpenCode CLI.
+func opencodeConfig(opts roleOptions) opencode.Config {
+	cfg := opencode.DefaultConfig()
+	cfg.Model = opts.model
+	cfg.Effort = opts.effort
+	cfg.WorkDir = opts.workDir
+	cfg.Role = opts.role
+	cfg.LogDir = opts.logDir
+	if opts.mode != "" {
+		cfg.Mode = opts.mode
+	}
+	if opts.printTimeout > 0 {
+		cfg.TurnTimeout = opts.printTimeout
+	}
+	cfg.AllowRules = append(cfg.AllowRules, opts.allow...)
+	cfg.SkipPermissions = opts.skipPermissions
+	return cfg
 }
 
 // claudeConfig traduz as opções do papel para o adapter do Claude Code.

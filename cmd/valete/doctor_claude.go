@@ -23,9 +23,9 @@ func configUsesAgent(cfg config.Config, name string) bool {
 }
 
 // agyRequired diz se a ausência do agy reprova o doctor: só deixa de ser
-// obrigatório quando a config usa o claude e nenhum papel usa o agy.
+// obrigatório quando a config usa claude ou opencode e nenhum papel usa o agy.
 func agyRequired(cfg config.Config) bool {
-	return configUsesAgent(cfg, "agy") || !configUsesAgent(cfg, "claude")
+	return configUsesAgent(cfg, "agy") || (!configUsesAgent(cfg, "claude") && !configUsesAgent(cfg, "opencode"))
 }
 
 // checkClaude verifica o Claude Code CLI sem gastar cota: só lookPath e

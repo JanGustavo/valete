@@ -30,6 +30,7 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
   valete run --goal "criar parser" --tui --copy
   valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-medium --workdir /tmp/proj --goal "criar hello.go"
   valete run --dev claude --qa claude --dev-model sonnet --qa-model haiku --goal "criar hello.go"
+  valete run --dev opencode --qa opencode --dev-model opencode/deepseek-v4.1-flash-free --goal "criar hello.go"
   valete run --preset economico --allow "go mod tidy" --goal "atualizar módulos"`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(opts.goal) == "" {
@@ -47,10 +48,10 @@ func newRunCmd(dir string, deps ...cliDeps) *cobra.Command {
 	cmd.Flags().StringVar(&opts.configPath, "config", "", "caminho do config.json")
 	cmd.Flags().StringVar(&opts.preset, "preset", "", "preset definido em .valete/config.json")
 	cmd.Flags().StringVar(&opts.profile, "profile", "", "perfil salvo em .valete/config.json (sinônimo de --preset)")
-	cmd.Flags().StringVar(&opts.devName, "dev", "fake", "agente Dev: fake|agy|claude")
-	cmd.Flags().StringVar(&opts.qaName, "qa", "fake", "agente QA: fake|agy|claude")
-	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do Dev (agy: ID obrigatório, ex.: gemini-4-hydrogen-low; claude: opcional, ex.: sonnet)")
-	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do QA (agy: ID obrigatório, ex.: gemini-4-hydrogen-low; claude: opcional, ex.: sonnet)")
+	cmd.Flags().StringVar(&opts.devName, "dev", "fake", "agente Dev: fake|agy|claude|opencode")
+	cmd.Flags().StringVar(&opts.qaName, "qa", "fake", "agente QA: fake|agy|claude|opencode")
+	cmd.Flags().StringVar(&opts.devModel, "dev-model", "", "modelo do Dev (agy: ID obrigatório; claude/opencode: opcional)")
+	cmd.Flags().StringVar(&opts.qaModel, "qa-model", "", "modelo do QA (agy: ID obrigatório; claude/opencode: opcional)")
 	cmd.Flags().StringVar(&opts.devEffort, "dev-effort", "", "esforço do Dev (low|medium|high|xhigh|max)")
 	cmd.Flags().StringVar(&opts.qaEffort, "qa-effort", "", "esforço do QA (low|medium|high|xhigh|max)")
 	cmd.Flags().BoolVar(&opts.skipModelCheck, "skip-model-check", false, "pula validação de modelo via agy models")

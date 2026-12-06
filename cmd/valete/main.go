@@ -14,6 +14,7 @@ import (
 
 	"github.com/jangustavo/valete/internal/agent/agy"
 	"github.com/jangustavo/valete/internal/agent/claude"
+	"github.com/jangustavo/valete/internal/agent/opencode"
 )
 
 const (
@@ -52,7 +53,9 @@ func exitCodeFor(err error) int {
 	}
 	if errors.Is(err, agy.ErrBinaryNotFound) || errors.Is(err, agy.ErrPermissionDenied) ||
 		errors.Is(err, claude.ErrBinaryNotFound) || errors.Is(err, claude.ErrPermissionDenied) ||
-		errors.Is(err, claude.ErrAuth) {
+		errors.Is(err, claude.ErrAuth) ||
+		errors.Is(err, opencode.ErrBinaryNotFound) || errors.Is(err, opencode.ErrPermissionDenied) ||
+		errors.Is(err, opencode.ErrAuth) {
 		return exitAgentUnavailable
 	}
 	msg := err.Error()
@@ -114,6 +117,7 @@ Para contextos (Projeto, Dev, QA) e memória do QA: valete context [show|init|ad
   valete run --goal "criar parser" --tui
   valete run --dev agy --qa agy --dev-model gemini-4-hydrogen-low --qa-model gemini-4-hydrogen-low --tui --goal "implementar API"
   valete run --dev claude --qa agy --qa-model gemini-4-hydrogen-low --tui --goal "implementar API"
+  valete run --dev opencode --qa opencode --dev-model opencode/deepseek-v4.1-flash-free --tui --goal "implementar API"
   valete resume --allow "go mod tidy"`,
 		Version:       versionLine(),
 		SilenceUsage:  true,

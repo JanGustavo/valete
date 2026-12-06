@@ -65,7 +65,7 @@ func loadHubSnapshot(ctx context.Context, dir string) (hubSnapshot, error) {
 	}
 
 	var qaSess []string
-	for _, ag := range []string{"agy", "claude", "fake"} {
+	for _, ag := range []string{"agy", "claude", "opencode", "fake"} {
 		if sid, _ := store.GetProjectQASession(ctx, ag); sid != "" {
 			qaSess = append(qaSess, fmt.Sprintf("%s (%s)", ag, truncateID(sid)))
 		}

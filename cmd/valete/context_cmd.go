@@ -163,14 +163,14 @@ func newContextResetQACmd(dir string, workDir *string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&agentName, "agent", "", "agente específico a limpar (agy|fake|claude; padrão: todos)")
+	cmd.Flags().StringVar(&agentName, "agent", "", "agente específico a limpar (agy|fake|claude|opencode; padrão: todos)")
 	return cmd
 }
 
 func clearQASessions(cmd *cobra.Command, store *state.FileStore, agentName string) error {
 	targets := []string{agentName}
 	if strings.TrimSpace(agentName) == "" {
-		targets = []string{"agy", "fake", "claude"}
+		targets = []string{"agy", "fake", "claude", "opencode"}
 	}
 	for _, name := range targets {
 		if err := store.SaveProjectQASession(cmd.Context(), name, ""); err != nil {
@@ -210,7 +210,7 @@ func showProjectContext(cmd *cobra.Command, dir, workDir, role string) error {
 	for _, stDir := range uniqueDirs(dir, root) {
 		store := state.NewFileStore(stDir)
 		var sessions []string
-		for _, ag := range []string{"agy", "fake", "claude"} {
+		for _, ag := range []string{"agy", "fake", "claude", "opencode"} {
 			if sid, _ := store.GetProjectQASession(cmd.Context(), ag); sid != "" {
 				sessions = append(sessions, fmt.Sprintf("%s=%s", ag, sid))
 			}
