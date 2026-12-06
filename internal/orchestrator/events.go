@@ -19,6 +19,19 @@ const (
 	EventText    EventKind = "text"
 	EventUsage   EventKind = "usage"
 	EventError   EventKind = "error"
+	// EventTurn marca o início do turno de um papel (Role): só ele está
+	// trabalhando; o outro espera.
+	EventTurn EventKind = "turn"
+	// EventProgress traz o uso parcial (Usage) de um passo do turno em
+	// andamento, inclusive tokens de raciocínio estimados. É uma prévia: o
+	// total do turno chega depois em EventUsage.
+	EventProgress EventKind = "progress"
+	// EventInfo traz o Info atualizado do agente do papel após o turno
+	// (modelo efetivo e cota só são conhecidos depois de rodar).
+	EventInfo EventKind = "info"
+	// EventTool traz, em Text, uma ação do agente do papel (comando, arquivo
+	// lido ou escrito) para o mini terminal da UI.
+	EventTool EventKind = "tool"
 )
 
 // Event é uma atualização do orquestrador para a UI.
@@ -30,6 +43,7 @@ type Event struct {
 	Attempt int
 	Text    string
 	Usage   *agent.Usage
+	Info    *agent.Info
 	Err     error
 }
 

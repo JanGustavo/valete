@@ -318,3 +318,23 @@ func TestSendCancellationClosesChannel(t *testing.T) {
 		t.Fatalf("error após cancelamento = %d, quer 0", n)
 	}
 }
+
+// Steps de ferramenta viram EventTool (uma vez por step) para a UI.
+func TestSendAnnouncesToolSteps(t *testing.T) {
+	a := &Agent{runner: streamRunner(t, "denied_done_no_output.ndjson"), model: "gemini-4-hydrogen-low"}
+	ch, err := a.Send(context.Background(), agent.Request{Prompt: "x"})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	events := collect(t, ch)
+	var tools []string
+	for _, ev := range events {
+		if ev.Kind == agent.EventTool {
+			tools = append(tools, ev.Text)
+		}
+	}
+	want := []string{"$ ls -la && git status", "$ go build hello.go && rm -f hello && go test -v hello_test.go hello.go"}
+	if strings.Join(tools, "|") != strings.Join(want, "|") {
+		t.Fatalf("ferramentas = %q", tools)
+	}
+}

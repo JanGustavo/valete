@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/jangustavo/valete/internal/notify"
 
 	"github.com/spf13/cobra"
 
@@ -82,6 +83,7 @@ func newResumeCmd(dir string, deps cliDeps) *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.allow, "allow", nil, "libera um comando literal no modo headless")
 	cmd.Flags().BoolVar(&opts.skipPerms, "skip-permissions", false, "passa --dangerously-skip-permissions ao agente (inseguro)")
 	cmd.Flags().BoolVar(&opts.noDiff, "no-diff", false, "não inclui o snapshot git no brief")
+	cmd.Flags().BoolVar(&opts.noNotify, "no-notify", false, "não avisa no desktop quando a tarefa termina (ou defina "+notify.EnvDisable+")")
 	cmd.Flags().BoolVar(&opts.freshQA, "fresh-qa", false, "inicia nova sessão de QA ignorando a memória persistente do projeto")
 	registerExecCompletions(cmd, dir, deps)
 	return cmd

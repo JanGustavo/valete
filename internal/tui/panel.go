@@ -13,6 +13,7 @@ import (
 	"github.com/jangustavo/valete/internal/agent"
 	"github.com/jangustavo/valete/internal/orchestrator"
 	"github.com/jangustavo/valete/internal/state"
+	"github.com/jangustavo/valete/internal/theme"
 )
 
 const maxChangesRenderLines = 45
@@ -113,6 +114,8 @@ func (m *Model) resetForNewGoal(goal string, events <-chan orchestrator.Event) {
 		c.attempts = 0
 		c.tokens = agent.Usage{}
 		c.notes = nil
+		c.log = nil
+		c.live = agent.Usage{}
 		c.lastOutput = ""
 		c.lastError = ""
 	}
@@ -155,7 +158,7 @@ func (m Model) renderChangesBox(totalW int) string {
 	body.WriteByte('\n')
 	body.WriteString(strings.Join(wrapped, "\n"))
 
-	return lipgloss.NewStyle().
+	return theme.Fill(lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorBorder).
 		BorderBackground(colorInk).
@@ -163,7 +166,7 @@ func (m Model) renderChangesBox(totalW int) string {
 		Foreground(colorCream).
 		Padding(0, 1).
 		Width(totalW).
-		Render(body.String())
+		Render(body.String()), 0, colorSurface)
 }
 
 func styleDiffLine(line string, width int) string {
@@ -215,7 +218,7 @@ func (m Model) renderPromptBox(totalW int) string {
 			Width(innerW).
 			Render("> "+display+"█")
 	}
-	return lipgloss.NewStyle().
+	return theme.Fill(lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(borderCol).
 		BorderBackground(colorInk).
@@ -223,7 +226,7 @@ func (m Model) renderPromptBox(totalW int) string {
 		Foreground(colorCream).
 		Padding(0, 1).
 		Width(totalW).
-		Render(title + content)
+		Render(title+content), 0, colorSurface)
 }
 
 func wrapPlainText(s string, width int) []string {

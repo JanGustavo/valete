@@ -94,6 +94,8 @@ type card struct {
 	goal       string
 	attempts   int
 	tokens     agent.Usage
+	live       agent.Usage // prévia do turno em andamento (EventProgress)
+	log        []logLine   // mini terminal: texto, ações e marcos do agente
 	notes      []string
 	lastOutput string
 	lastError  string
@@ -122,6 +124,7 @@ type Model struct {
 	booting       bool
 	bootErr       error
 	finished      bool
+	hideLogs      bool // tecla t: esconde os mini terminais das cartas
 	changes       string
 	reportSummary string
 	pageScroll    int
@@ -235,6 +238,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			for _, c := range m.cards {
 				c.expanded = expand
 			}
+			m.scrollBy(0)
+		case "t":
+			m.hideLogs = !m.hideLogs
 			m.scrollBy(0)
 		case "i", "n", "/":
 			if m.finished && m.starter != nil {
@@ -472,9 +478,23 @@ func (m *Model) apply(ev orchestrator.Event) {
 	}
 	switch ev.Kind {
 	case orchestrator.EventState:
-		m.status = ev.Status
-		for _, c := range m.cards {
-			c.status = ev.Status
+		m.applyState(ev.Status)
+	case orchestrator.EventTurn:
+		m.applyTurn(ev.Role)
+	case orchestrator.EventProgress:
+		if c := m.cardFor(ev.Role); c != nil && ev.Usage != nil {
+			c.live = addUsage(c.live, *ev.Usage)
+			if c.live.Output == 0 && c.live.Thinking > 0 {
+				c.logThinking(c.live.Thinking)
+			}
+		}
+	case orchestrator.EventTool:
+		if c := m.cardFor(ev.Role); c != nil {
+			c.logTool(ev.Text)
+		}
+	case orchestrator.EventInfo:
+		if c := m.cardFor(ev.Role); c != nil && ev.Info != nil {
+			c.info = mergeInfo(c.info, *ev.Info)
 		}
 	case orchestrator.EventAttempt:
 		m.attempt = ev.Attempt
@@ -482,11 +502,13 @@ func (m *Model) apply(ev orchestrator.Event) {
 			c.attempts = ev.Attempt
 			c.lastOutput = ""
 			c.note(fmt.Sprintf("tentativa %d", ev.Attempt))
+			c.logMark(fmt.Sprintf("── tentativa %d ──", ev.Attempt))
 		}
 	case orchestrator.EventText:
 		if c := m.cardFor(ev.Role); c != nil {
 			c.status = state.StatusRunning
 			c.lastOutput += ev.Text
+			c.logText(ev.Text)
 		}
 	case orchestrator.EventUsage:
 		if c := m.cardFor(ev.Role); c != nil && ev.Usage != nil {
@@ -495,6 +517,8 @@ func (m *Model) apply(ev orchestrator.Event) {
 			c.tokens.Thinking += ev.Usage.Thinking
 			c.tokens.CacheRead += ev.Usage.CacheRead
 			c.tokens.Total += ev.Usage.Total
+			c.live = agent.Usage{} // o total oficial do turno substitui a prévia
+			c.logMark("✓ turno concluído · " + compactCount(ev.Usage.Total) + " tokens")
 		}
 	case orchestrator.EventError:
 		if ev.Err != nil {
@@ -551,6 +575,7 @@ func (c *card) fail(msg string) {
 	c.status = state.StatusFailed
 	c.lastError = msg
 	c.note("erro: " + msg)
+	c.logErr(msg)
 }
 
 func (c *card) note(text string) {

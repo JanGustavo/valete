@@ -15,14 +15,14 @@ import (
 func Frame(width, height int, header, body, footer string, bg lipgloss.TerminalColor) string {
 	ws := lipgloss.WithWhitespaceBackground(bg)
 	if width <= 0 || height <= 0 {
-		return lipgloss.JoinVertical(lipgloss.Left, header, "", body, "", footer)
+		return Fill(lipgloss.JoinVertical(lipgloss.Left, header, "", body, "", footer), 0, bg)
 	}
 
 	bodyH := height - lipgloss.Height(header) - lipgloss.Height(footer)
 	if bodyH < 1 {
 		// Terminal baixo demais até para o chrome: mostra o que couber.
 		lines := strings.Split(lipgloss.JoinVertical(lipgloss.Left, header, footer), "\n")
-		return strings.Join(lines[:min(len(lines), height)], "\n")
+		return Fill(strings.Join(lines[:min(len(lines), height)], "\n"), width, bg)
 	}
 
 	area := lipgloss.JoinVertical(lipgloss.Left, "", body)
@@ -30,7 +30,7 @@ func Frame(width, height int, header, body, footer string, bg lipgloss.TerminalC
 		area = strings.Join(lines[:bodyH], "\n")
 	}
 	area = lipgloss.Place(width, bodyH, lipgloss.Center, lipgloss.Top, area, ws)
-	return lipgloss.JoinVertical(lipgloss.Left, header, area, footer)
+	return Fill(lipgloss.JoinVertical(lipgloss.Left, header, area, footer), width, bg)
 }
 
 // NarrowWidth é a largura abaixo da qual as telas entram no modo estreito
@@ -53,4 +53,29 @@ func CardLayout(outerW, maxW int) (cardW, padX, innerW int) {
 	}
 	cardW = max(cardW, 2*padX+8)
 	return cardW, padX, cardW - 2*padX
+}
+
+// Fill garante que nenhuma célula fique sem fundo: cada linha começa com a
+// cor bg, a cor é reaplicada depois de todo reset de estilo (\x1b[0m), que é
+// por onde vazam os espaços de preenchimento do lipgloss (JoinVertical,
+// JoinHorizontal) e o resto de linhas curtas, e cada linha é completada com
+// espaços pintados até width. Sem perfil de cor (pipe, NO_COLOR) não muda nada.
+func Fill(view string, width int, bg lipgloss.TerminalColor) string {
+	probe := lipgloss.NewStyle().Background(bg).Render(" ")
+	idx := strings.Index(probe, " ")
+	if idx <= 0 {
+		return view
+	}
+	on := probe[:idx]
+	const reset = "\x1b[0m"
+	lines := strings.Split(view, "\n")
+	for i, l := range lines {
+		l = strings.ReplaceAll(l, "\x1b[m", reset)
+		l = strings.ReplaceAll(l, reset, reset+on)
+		if pad := width - lipgloss.Width(l); pad > 0 {
+			l += strings.Repeat(" ", pad)
+		}
+		lines[i] = on + l + reset
+	}
+	return strings.Join(lines, "\n")
 }

@@ -100,7 +100,7 @@ func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) strin
 		if !stacked {
 			body = padBodyLines(body, maxLines)
 		}
-		renderedCards[i] = cardStyle(i == m.cursor, cardW).Render(body)
+		renderedCards[i] = renderCard(body, i == m.cursor, cardW)
 	}
 
 	var row string
@@ -122,6 +122,7 @@ func (m Model) renderCenteredBody(outerW, totalW, cardW int, stacked bool) strin
 			Padding(0, 1).
 			Width(totalW).
 			Render(lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Render("• Inicializando modelos e cota do agy…"))
+		bootBox = theme.Fill(bootBox, 0, colorSurface)
 		sections = append(sections, "", bootBox)
 	}
 	if m.lastError != "" {
@@ -202,6 +203,10 @@ func (m Model) layoutWidths() (outerW, totalW, cardW int, stacked bool) {
 func (m Model) renderHeader(outerW int, scrollHint string) string {
 	left := "♦ VALETE ♣"
 	statusLabel := string(m.status)
+	// RUNNING/WAITING da tarefa não dizem quem trabalha: mostra a carta ativa.
+	if c := m.activeCard(); c != nil && (m.status == state.StatusRunning || m.status == state.StatusWaiting) {
+		statusLabel = strings.ToUpper(c.role) + " " + c.suit + " trabalhando"
+	}
 	if m.booting {
 		statusLabel = "PREPARANDO"
 	}
@@ -249,9 +254,16 @@ func (m Model) renderCardBody(c *card, selected bool, innerW int) string {
 	titleText := fmt.Sprintf("%s · %s", c.role, strings.ToUpper(orDash(c.name)))
 	maxTitleW := max(8, innerW-4)
 	fmt.Fprintf(&b, "%s%s%s%s\n", suitStyled, surfaceSpace, roleStyledWithText(truncate(titleText, maxTitleW)), badge)
-	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("estado:"), surfaceSpace, statusBadge(c.status))
-	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", c.goal, valueStyle, innerW))
+	statusLine := labelStyle.Render("estado:") + surfaceSpace + statusBadge(c.status)
+	if live := c.liveLabel(); live != "" {
+		statusLine += labelStyle.Render(" · " + live)
+	}
+	fmt.Fprintf(&b, "%s\n", lipgloss.NewStyle().MaxWidth(innerW).Render(statusLine))
+	fmt.Fprintf(&b, "%s\n", cardKV("tarefa:", goalTitle(c.goal), valueStyle, innerW))
 	fmt.Fprintf(&b, "%s%s%s\n", labelStyle.Render("tempo: "), surfaceSpace, valueStyle.Render(formatDuration(m.elapsed())))
+	if rows := m.logRows(); rows > 0 {
+		fmt.Fprintf(&b, "%s\n", c.renderLog(innerW, rows, logEmptyHint(c.role)))
+	}
 	fmt.Fprintf(&b, "%s", lipgloss.NewStyle().Foreground(colorCyan).Background(colorSurface).Bold(true).Render(marker+" detalhes"))
 
 	if c.expanded {
@@ -306,7 +318,7 @@ func (m Model) renderErrorBox(totalW int) string {
 		Width(totalW - 4).
 		Render(m.lastError)
 
-	return lipgloss.NewStyle().
+	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(colorRed).
 		BorderBackground(colorInk).
@@ -315,6 +327,7 @@ func (m Model) renderErrorBox(totalW int) string {
 		Padding(0, 1).
 		Width(totalW).
 		Render(title + "\n" + body)
+	return theme.Fill(box, 0, colorErrorBg)
 }
 
 func formatQuotaLines(quota []agent.QuotaLine, innerW int) []string {
@@ -380,9 +393,10 @@ func (m Model) footerHelps(scrollable bool) []string {
 		}
 	}
 	return []string{
-		scrollKey + "←/→ carta • enter detalhes • a tudo • y copiar carta • Y copiar report • q sair",
-		scrollKey + "←/→ carta • enter detalhes • a tudo • y/Y copiar • q sair",
+		scrollKey + "←/→ carta • enter detalhes • a tudo • t terminal • y copiar carta • Y copiar report • q sair",
+		scrollKey + "←/→ carta • enter detalhes • a tudo • t terminal • y/Y copiar • q sair",
 		scrollShort + "←→ carta • enter • a tudo • q sair",
+		scrollShort + "←→ • enter • q sair",
 	}
 }
 
@@ -426,6 +440,12 @@ func statusBadge(s state.Status) string {
 		Background(colorSurface).
 		Bold(s == state.StatusFailed || s == state.StatusCompleted).
 		Render(string(s))
+}
+
+// renderCard emoldura o corpo de uma carta. O Fill devolve o fundo da carta
+// depois de cada reset interno do conteúdo, que senão deixaria buracos.
+func renderCard(body string, selected bool, width int) string {
+	return theme.Fill(cardStyle(selected, width).Render(body), 0, colorSurface)
 }
 
 func cardStyle(selected bool, width int) lipgloss.Style {

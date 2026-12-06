@@ -188,7 +188,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 		devCtx := composePromptContext(projectCtx, "## Contexto específico do Dev (.valete/dev-context.md)", o.readRoleContext(runCtx, "dev"))
 		qaCtx := composePromptContext(projectCtx, "## Contexto específico do QA (.valete/qa-context.md)", o.readRoleContext(runCtx, "qa"))
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
-		dev := o.runAgent(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, devCtx), &task.DevSession, task.ID, ch)
+		dev := o.runTurn(runCtx, o.Dev, "dev", devPromptWithContext(task.Goal, attempt, baseAttempt+maxAttempts, problems, prevErr, devCtx), &task.DevSession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -233,7 +233,7 @@ func (o *Orchestrator) executeLoop(ctx context.Context, task state.Task, baseAtt
 
 		emit(runCtx, ch, Event{Kind: EventState, TaskID: task.ID, Status: state.StatusWaiting})
 		continuedQA := task.QASession != ""
-		qa := o.runAgent(runCtx, o.QA, "qa", qaPromptWithContext(task, qaCtx, continuedQA), &task.QASession, task.ID, ch)
+		qa := o.runTurn(runCtx, o.QA, "qa", qaPromptWithContext(task, qaCtx, continuedQA), &task.QASession, task.ID, ch)
 
 		if err := runCtx.Err(); err != nil {
 			_ = o.saveTask(persist, &task)
@@ -377,6 +377,10 @@ func (o *Orchestrator) runAgent(ctx context.Context, a agent.Agent, role, prompt
 			case agent.EventText:
 				text.WriteString(ev.Text)
 				emit(ctx, ch, Event{Kind: EventText, TaskID: taskID, Role: role, Text: ev.Text})
+			case agent.EventStepDone:
+				emitProgress(ctx, ch, taskID, role, ev.Usage)
+			case agent.EventTool:
+				emit(ctx, ch, Event{Kind: EventTool, TaskID: taskID, Role: role, Text: ev.Text})
 			case agent.EventResult:
 				if ev.Usage != nil {
 					out.usage = ev.Usage

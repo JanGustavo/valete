@@ -1,0 +1,124 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/jangustavo/valete/internal/agent"
+	"github.com/jangustavo/valete/internal/state"
+)
+
+// applyState atualiza o estado da tarefa. RUNNING/WAITING são da tarefa
+// inteira ("um agente está trabalhando"), não de cada carta: quem trabalha
+// é decidido por EventTurn. Estados finais valem para as duas cartas.
+func (m *Model) applyState(s state.Status) {
+	m.status = s
+	switch s {
+	case state.StatusCompleted, state.StatusFailed, state.StatusIdle:
+		for _, c := range m.cards {
+			c.status = s
+			c.live = agent.Usage{}
+		}
+	}
+}
+
+// applyTurn marca a carta do papel como RUNNING e a outra como WAITING.
+func (m *Model) applyTurn(role string) {
+	active := m.cardFor(role)
+	if active == nil {
+		return
+	}
+	for _, c := range m.cards {
+		if c == active {
+			c.status = state.StatusRunning
+			c.live = agent.Usage{}
+		} else {
+			c.status = state.StatusWaiting
+		}
+	}
+}
+
+// addUsage soma o uso parcial de um passo à prévia do turno.
+func addUsage(a, b agent.Usage) agent.Usage {
+	a.Input += b.Input
+	a.Output += b.Output
+	a.Thinking += b.Thinking
+	a.CacheRead += b.CacheRead
+	a.Total += b.Total
+	return a
+}
+
+// mergeInfo aplica o Info pós-turno sem apagar o que ele não traz (ex.: o
+// esforço configurado, que o agente pode não reportar).
+func mergeInfo(cur, next agent.Info) agent.Info {
+	if next.Model != "" {
+		cur.Model = next.Model
+	}
+	if next.Effort != "" {
+		cur.Effort = next.Effort
+	}
+	if len(next.Quota) > 0 {
+		cur.Quota = append([]agent.QuotaLine(nil), next.Quota...)
+	}
+	return cur
+}
+
+// liveLabel resume o turno em andamento para a linha de estado da carta:
+// "pensando · ~19k" enquanto só há raciocínio, "~23k tokens" depois.
+func (c *card) liveLabel() string {
+	if c.status != state.StatusRunning || (c.live.Total == 0 && c.live.Thinking == 0) {
+		return ""
+	}
+	n := c.live.Total
+	if n == 0 {
+		n = c.live.Thinking
+	}
+	if c.live.Output == 0 && c.live.Thinking > 0 {
+		return "pensando · ~" + compactCount(n)
+	}
+	return "~" + compactCount(n) + " tokens"
+}
+
+// compactCount escreve contagens grandes de forma curta: 950, 19.3k, 1.2M.
+func compactCount(n int) string {
+	switch {
+	case n < 1000:
+		return fmt.Sprintf("%d", n)
+	case n < 1_000_000:
+		return trimZero(fmt.Sprintf("%.1f", float64(n)/1000)) + "k"
+	default:
+		return trimZero(fmt.Sprintf("%.1f", float64(n)/1_000_000)) + "M"
+	}
+}
+
+func trimZero(s string) string {
+	if len(s) > 2 && s[len(s)-2:] == ".0" {
+		return s[:len(s)-2]
+	}
+	return s
+}
+
+// goalTitle extrai o título de um objetivo para caber na carta: a primeira
+// linha com texto, sem marcação Markdown (#, >, -, *, **). Objetivos longos
+// em Markdown viravam "# TÍTULO ## SEÇÃO Você…" ao serem achatados.
+func goalTitle(goal string) string {
+	for _, line := range strings.Split(strings.ReplaceAll(goal, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		t = strings.TrimLeft(t, "#>*-+ \t")
+		t = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(t, "**", ""), "__", ""))
+		if t != "" {
+			return t
+		}
+	}
+	return strings.TrimSpace(goal)
+}
+
+// activeCard devolve a carta em turno (RUNNING), se houver.
+func (m Model) activeCard() *card {
+	for _, c := range m.cards {
+		if c.status == state.StatusRunning {
+			return c
+		}
+	}
+	return nil
+}

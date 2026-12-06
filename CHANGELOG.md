@@ -1,5 +1,19 @@
 # Changelog
 
+## Não lançado
+
+### Novidades
+- **Mini terminal em cada carta**: o painel mostra, ao vivo e lado a lado, o que o Dev e o QA estão fazendo: texto do agente, ações (`$ go test ./...`, `leu brief.md`, `escreveu nomes.md`), raciocínio (`· pensando · ~19.4k`, atualizado no lugar), marcos de tentativa e de fim de turno e erros. A altura acompanha o terminal (até 18 linhas lado a lado; 3 a 8 empilhado, no Termux) e encolhe quando os detalhes estão abertos; a tecla `t` esconde/mostra.
+- **Notificações no desktop**: quando a tarefa termina, o Valete avisa — "♠ tarefa concluída" (com a tentativa e o tempo) ou "♥ tarefa parou" (motivo e `valete resume <id>`). Usa a biblioteca beeep, sem depender de comandos instalados: D-Bus no Linux, Central de Notificações no macOS, toast no Windows; onde não há serviço (Termux, SSH), segue em silêncio. Sair da TUI com q/Ctrl+C não avisa. Desligue com `--no-notify` ou `VALETE_NO_NOTIFY=1`.
+- **Contrato do agente**: novo evento opcional `EventTool` (descrição de uma ação em uma linha), emitido pelos adapters `claude` (ferramentas do Claude Code) e `agy` (steps de ferramenta, ex.: `run_command`); as três regras do contrato não mudam.
+
+### Correções
+- **Painel mostra o turno ao vivo**: cada carta tem o próprio estado (quem trabalha fica `RUNNING`, o outro `WAITING`; antes as duas copiavam o estado da tarefa) e o título diz quem está trabalhando (`DEV ♥ trabalhando`). Durante o turno a carta mostra o progresso (`pensando · ~19.4k`), inclusive o raciocínio do Claude antes da primeira resposta, que antes deixava `tokens: 0` por minutos.
+- **Modelo e cota atualizados após cada turno**: o orquestrador emite `EventInfo` com o `Info()` do agente depois do turno; antes o painel lia só no início, quando o `claude` ainda não sabia o modelo nem a cota (`modelo: —`, `cota: —`).
+- **Sem buracos transparentes**: espaços de preenchimento do lipgloss e resets do destaque de sintaxe deixavam células sem fundo, que vazavam o conteúdo antigo do terminal (ou o fundo, em terminais com transparência). `theme.Fill` repinta cada caixa com o próprio fundo e a tela com o fundo do painel; os testes verificam cada tela em todos os tamanhos.
+- **Pasta sem git**: a caixa de mudanças explica que não há diff e onde estão `brief.md`/`report.md`, em vez de `exit status 128: fatal: not a git repository`.
+- **Objetivo em Markdown**: a carta mostra só o título (`ESTRATEGISTA DE NAMING…`) em vez de `# ESTRATEGISTA… ## SUA MISSÃO Você…`.
+
 ## v1.0.0 (2026-12-05)
 
 Primeira versão estável: Dev e QA podem ser o `agy` (Antigravity) ou o `claude` (Claude Code), em qualquer combinação.
