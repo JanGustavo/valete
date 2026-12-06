@@ -7,6 +7,7 @@ func TestSuggestRule(t *testing.T) {
 		`sed -n '/^Tentativa/,$p' .valete/tasks/t-1/brief.md`: "sed -n",
 		"grep -rn foo .":           "grep -rn",
 		"git log --oneline -5":     "git log",
+		"git remote -v":            "git remote -v",
 		"go mod tidy":              "go mod tidy",
 		"rm -rf build":             "rm -rf build",
 		"touch marcador.txt":       "touch",
@@ -35,10 +36,19 @@ func TestQuoteArg(t *testing.T) {
 }
 
 func TestReadOnlyRulesNeverWrite(t *testing.T) {
-	for _, r := range ReadOnlyAllowRules() {
+	rules := ReadOnlyAllowRules()
+	has := make(map[string]bool, len(rules))
+	for _, r := range rules {
+		has[r] = true
 		switch r {
-		case "sed", "sed -i", "awk", "tee", "rm", "mv", "cp", "curl", "wget":
+		case "sed", "sed -i", "awk", "tee", "rm", "mv", "cp", "curl", "wget",
+			"git remote", "git branch", "git tag", "git push":
 			t.Fatalf("regra %q pode escrever ou usar a rede", r)
+		}
+	}
+	for _, want := range []string{"which", "git remote -v", "git rev-parse"} {
+		if !has[want] {
+			t.Fatalf("ReadOnlyAllowRules sem %q", want)
 		}
 	}
 }

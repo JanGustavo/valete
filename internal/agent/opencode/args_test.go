@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +36,7 @@ func TestParseMajorVersion(t *testing.T) {
 }
 
 func TestArgsAndEnvV2(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := New(Config{
 		Model:      "opencode/deepseek-v4.1-flash-free",
 		Effort:     "high",
@@ -79,6 +82,7 @@ func TestArgsAndEnvV2(t *testing.T) {
 }
 
 func TestArgsAndEnvV1(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	a := New(Config{
 		Model:      "anthropic/claude-sonnet-4",
 		Effort:     "medium",
@@ -113,6 +117,7 @@ func TestArgsAndEnvV1(t *testing.T) {
 }
 
 func TestArgsAndEnvSkipPermissionsAndPlan(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	v2Skip := New(Config{SkipPermissions: true})
 	args, env, err := v2Skip.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
 	if err != nil {
@@ -185,4 +190,77 @@ func TestAutoDetectMajorVersionCached(t *testing.T) {
 	if r.callCount() != 3 {
 		t.Fatalf("versão deveria estar em cache (3 chamadas totais), obtive %d", r.callCount())
 	}
+}
+
+func TestArgsRespectsUserOpenCodePermissions(t *testing.T) {
+	writeUserCfg := func(t *testing.T, body string) {
+		t.Helper()
+		xdg := t.TempDir()
+		t.Setenv("XDG_CONFIG_HOME", xdg)
+		dir := filepath.Join(xdg, "opencode")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "opencode.json"), []byte(body), 0o644); err != nil {
+			t.Fatalf("write opencode.json: %v", err)
+		}
+	}
+
+	t.Run("v1 bash allow global sem chave duplicada e bloqueado no plan", func(t *testing.T) {
+		writeUserCfg(t, `{"permission":{"bash":{"*":"allow"}}}`)
+
+		a := New(Config{AllowRules: []string{"go test"}})
+		_, env, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+		if err != nil {
+			t.Fatalf("argsAndEnv: %v", err)
+		}
+		rawCfg := strings.TrimPrefix(env[0], "OPENCODE_CONFIG_CONTENT=")
+		if !strings.HasPrefix(rawCfg, `{"permission":{"bash":{"*":"allow"`) {
+			t.Fatalf("esperava * allow global, obtive %s", rawCfg)
+		}
+		if strings.Contains(rawCfg, `"*":"ask"`) || strings.Count(rawCfg, `"*":`) != 1 {
+			t.Fatalf("não deve haver * ask nem chave * duplicada: %s", rawCfg)
+		}
+
+		plan := New(Config{Mode: "plan", AllowRules: []string{"pwd"}})
+		_, planEnv, err := plan.argsAndEnv(agent.Request{Prompt: "analise"}, 2)
+		if err != nil {
+			t.Fatalf("plan argsAndEnv: %v", err)
+		}
+		planCfg := strings.TrimPrefix(planEnv[0], "OPENCODE_CONFIG_CONTENT=")
+		if !strings.HasPrefix(planCfg, `{"permission":{"bash":{"*":"ask"`) {
+			t.Fatalf("modo plan não deve herdar * allow global: %s", planCfg)
+		}
+	})
+
+	t.Run("v2 permissions array adiciona regra especifica apos ask", func(t *testing.T) {
+		writeUserCfg(t, `{"permissions":[{"action":"shell","resource":"npm run preview","effect":"allow"}]}`)
+
+		a := New(Config{AllowRules: []string{"go test"}})
+		_, env, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+		if err != nil {
+			t.Fatalf("argsAndEnv: %v", err)
+		}
+		rawCfg := strings.TrimPrefix(env[0], "OPENCODE_CONFIG_CONTENT=")
+		if !strings.HasPrefix(rawCfg, `{"permission":{"bash":{"*":"ask"`) {
+			t.Fatalf("esperava * ask padrão com regra específica: %s", rawCfg)
+		}
+		if !strings.Contains(rawCfg, `"npm run preview":"allow"`) || !strings.Contains(rawCfg, `"npm run preview *":"allow"`) {
+			t.Fatalf("regra v2 ausente: %s", rawCfg)
+		}
+	})
+
+	t.Run("sem permission no opencode.json mantem padrao seguro ask", func(t *testing.T) {
+		writeUserCfg(t, `{"model":"opencode/deepseek-v4.1-flash-free"}`)
+
+		a := New(Config{AllowRules: []string{"go test"}})
+		_, env, err := a.argsAndEnv(agent.Request{Prompt: "oi"}, 2)
+		if err != nil {
+			t.Fatalf("argsAndEnv: %v", err)
+		}
+		rawCfg := strings.TrimPrefix(env[0], "OPENCODE_CONFIG_CONTENT=")
+		if !strings.HasPrefix(rawCfg, `{"permission":{"bash":{"*":"ask"`) || strings.Contains(rawCfg, `"*":"allow"`) {
+			t.Fatalf("esperava padrão seguro * ask: %s", rawCfg)
+		}
+	})
 }

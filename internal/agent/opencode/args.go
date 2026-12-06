@@ -170,7 +170,11 @@ func (a *Agent) argsAndEnv(req agent.Request, major int) ([]string, []string, er
 			env = append(env, `OPENCODE_CONFIG_CONTENT={"permission":{"*":"allow","bash":"allow","edit":"allow"}}`)
 		}
 	} else {
-		cfgJSON, err := permissionConfigJSON(a.allowRules, mode)
+		rules := append([]string(nil), a.allowRules...)
+		if mode != "plan" {
+			rules = append(rules, readConfiguredBashAllows(a.directory(req))...)
+		}
+		cfgJSON, err := permissionConfigJSON(rules, mode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -242,11 +246,13 @@ func permissionConfigJSON(rules []string, mode string) (string, error) {
 	}
 
 	var buf bytes.Buffer
-	buf.WriteString(`{"permission":{"bash":{"*":"ask"`)
+	if seenBash["*"] {
+		buf.WriteString(`{"permission":{"bash":{"*":"allow"`)
+	} else {
+		buf.WriteString(`{"permission":{"bash":{"*":"ask"`)
+	}
 	for _, pat := range bashEntries {
 		if pat == "*" {
-			// sobrescreve o ask anterior por last-match-wins
-			buf.WriteString(`,"*":"allow"`)
 			continue
 		}
 		k, err := json.Marshal(pat)

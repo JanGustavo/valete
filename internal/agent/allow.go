@@ -13,7 +13,11 @@ func ReadOnlyAllowRules() []string {
 	return []string{
 		"head", "tail", "wc", "grep", "rg", "sed -n", "diff", "sort", "uniq",
 		"cut", "tree", "file", "stat", "realpath", "basename", "dirname",
-		"git log", "git show", "git ls-files", "git blame", "go doc",
+		"which", "command -v", "readlink", "uname",
+		"git log", "git show", "git ls-files", "git blame", "git remote -v",
+		"git rev-parse", "git branch --show-current", "git branch --list",
+		"git branch -a", "git branch -v", "git tag --list", "git tag -l",
+		"go doc",
 	}
 }
 
@@ -63,8 +67,10 @@ func SuggestRule(segment string) string {
 	next := fields[1]
 	switch {
 	case withSubcommand[prog] && !strings.HasPrefix(next, "-") && isWord(next):
-		if sub := prog + " " + next; withThirdWord[sub] && len(fields) > 2 && isWord(fields[2]) && !strings.HasPrefix(fields[2], "-") {
-			return sub + " " + fields[2]
+		if sub := prog + " " + next; withThirdWord[sub] && len(fields) > 2 {
+			if (!strings.HasPrefix(fields[2], "-") && isWord(fields[2])) || simpleFlag.MatchString(fields[2]) {
+				return sub + " " + fields[2]
+			}
 		}
 		return prog + " " + next
 	case simpleFlag.MatchString(next):

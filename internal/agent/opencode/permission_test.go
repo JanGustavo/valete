@@ -33,7 +33,7 @@ func TestPermissionDeniedFromAskAndDenyFixtures(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &fakeRunner{stdout: tc.ndjson, stderr: tc.stderr, exitCode: 0}
-			a := newTestAgent(r)
+			a := newTestAgent(r, func(c *Config) { c.AllowRules = []string{"pwd"} })
 			ch, err := a.Send(context.Background(), agent.Request{Prompt: "uname -a"})
 			if err != nil {
 				t.Fatalf("Send: %v", err)
